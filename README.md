@@ -77,9 +77,18 @@ CPU int8 跑 small ≈ 13 倍速（3 分钟视频约 15 秒），medium 约 4 �
 ### 录音服务（推荐，浏览器里录）
 
 ```bash
-.venv/bin/python recorder_server.py                  # http://127.0.0.1:8765
-.venv/bin/python recorder_server.py --host 0.0.0.0   # 手机也能连，会打印局域网地址
+.venv/bin/python recorder_server.py                       # 本机 http://127.0.0.1:8765
+.venv/bin/python recorder_server.py --host 0.0.0.0 --https  # 手机录（必须 HTTPS）
 ```
+
+**麦克风连的是打开页面的那台机器**，不是服务器。浏览器用 `getUserMedia` 采集，再把音频字节 POST 给服务端；
+服务端全程不碰音频硬件。所以：
+
+| 场景 | 能不能录 | 说明 |
+|---|---|---|
+| 本机浏览器 | 仅当本机有声卡/麦克风 | DGX Spark 这类机器只有 HDMI 输出、没有采集口，`arecord -l` 是空的，浏览器会直接报没有设备 |
+| 手机/笔记本浏览器 | ✅ | 需要 HTTPS：Chrome/Safari 只对 `localhost` 例外放行 `getUserMedia`，局域网 IP 走 http 会被拒。`--https` 会自动生成自签证书（SAN 含本机局域网 IP），首次点「高级 → 继续访问」 |
+| 手机原生录音机 | ✅ | 录完用页面里的「已经有录音了？直接上传」选文件即可，不用配 HTTPS |
 
 打开页面你会看到：朗读稿（左右对照着念）、计时器、电平表、录音/停止/重录、以及"已有录音就上传"。
 录完点停止，服务端立刻返回体检结果（时长/响度/真峰值/信噪比/语速 + 不达标的具体建议），
