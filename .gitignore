@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+
+# 每次跑出来的中间产物（体积大、可重生成）
+days/*/build/
+days/*/out.mp4
+days/*/out.srt
+days/*/frames/
+days/*/*.pptx
+days/*/material.txt
+
+# 源材料可能含内部资料，默认不入库
+days/*/materials/
