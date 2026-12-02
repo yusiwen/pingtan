@@ -1,4 +1,6 @@
 .venv/
+.venv-tts/
+build/
 __pycache__/
 *.pyc
 
@@ -18,3 +20,10 @@ days/demo/deck.json.prompt.md
 
 # 源材料可能含内部资料，默认不入库
 days/*/materials/
+
+# 我的声音样本与克隆产物——绝不入库
+voices/*.wav
+voices/*.mp3
+voices/*.m4a
+voices/*.amr
+voices/*.flac

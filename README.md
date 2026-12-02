@@ -70,6 +70,56 @@ CPU int8 跑 small ≈ 13 倍速（3 分钟视频约 15 秒），medium 约 4 �
 > ASR 稿**必须自己扫一眼**：small 在真实人声上会出现「环节→缓解」「握压→卧压」这类同音错字，
 > 这些错字会进入 PPT 和口播稿。正式交之前换 `medium` 或手工改 `source.md`。
 
+## 用我自己的声音（声音克隆）
+
+默认音色是微软的预置音色，一听就是播音腔。换成你的声音只要三步：
+
+```bash
+# 1. 照 voices/朗读稿.md 录 30 秒（手机录音就行），存成 voices/me-original.m4a
+# 2. 体检 + 归一化：会量时长/响度/信噪比/削波，不达标直接告诉你重录
+.venv/bin/python voice_sample.py voices/me-original.m4a --ref-text voices/ref.txt
+
+# 3. 用克隆音色出片
+.venv/bin/python slidecast.py run 材料.pdf --minutes 3 \
+    --engine f5 --ref voices/me.wav --ref-text-file voices/ref.txt
+```
+
+三个引擎（`--engine`）：
+
+| 引擎 | 说明 | 需要什么 |
+|---|---|---|
+| `edge`（默认） | 预置音色，免费、秒出 | 无 |
+| `f5` | 本地 F5-TTS 零样本克隆，跑在 `.venv-tts` 里 | 30s 参考音频 + 对应文字；模型首次自动下载 |
+| `http` | 远程克隆服务，兼容 GPT-SoVITS 的 `api_v2` 协议 | `--tts-url http://127.0.0.1:9880` + 服务端已加载你的音色 |
+
+**`f5` 装法**（独立 venv，不污染主环境）：
+
+```bash
+uv venv .venv-tts --python 3.11
+uv pip install --python .venv-tts/bin/python f5-tts
+```
+
+**`http` 用 GPT-SoVITS**（国内最常用的克隆方案，微调后更像）：
+
+```bash
+# GPT-SoVITS 侧：python api_v2.py -a 127.0.0.1 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml
+.venv/bin/python slidecast.py run 材料.pdf --engine http \
+    --tts-url http://127.0.0.1:9880 --ref voices/me.wav --ref-text-file voices/ref.txt
+```
+
+参考音频的硬要求（`voice_sample.py` 会逐项检查）：
+
+| 项 | 目标 | 为什么 |
+|---|---|---|
+| 时长 | 25–35 秒 | 太短学不全音色，太长模型只用前 10–15 秒 |
+| 信噪比 | > 18 dB | 噪声会被一起克隆进去，成片一直"沙沙" |
+| 峰值 | < -1 dBTP | 削波破音会变成永久性失真 |
+| 响度 | 拉到 -20 LUFS | 太小模型会放大底噪 |
+| 内容 | 与 `ref.txt` 逐字一致 | 对不上会导致漏字、串词 |
+
+> **合规**：克隆自己的声音没问题，别克隆同事、讲师或任何第三方录音。公司若明确要求
+> "本人出镜讲解"，合成语音仍属代录——稳妥做法是拿成片当提词器自己录一遍。
+
 ## 常用参数
 
 ```bash

@@ -70,6 +70,23 @@ def cmd_author(a) -> int:
     return run(cmd)
 
 
+def voice_cmd(a, pptx: Path, day: Path) -> list[str]:
+    """把 --engine/--ref/--tts-url 这些音色参数拼成 make_voice.py 的命令。"""
+    cmd = [PY, str(HERE / "make_voice.py"), str(pptx), "--voice", a.voice,
+           f"--rate={a.rate}", "--outdir", str(day / "build")]
+    if getattr(a, "engine", "edge") != "edge":
+        cmd += ["--engine", a.engine]
+        if getattr(a, "ref", None):
+            cmd += ["--ref", a.ref]
+        if getattr(a, "ref_text_file", None):
+            cmd += ["--ref-text-file", a.ref_text_file]
+        if getattr(a, "tts_url", None):
+            cmd += ["--tts-url", a.tts_url]
+        if getattr(a, "speed", None):
+            cmd += ["--speed", str(a.speed)]
+    return cmd
+
+
 def cmd_build(a) -> int:
     day = resolve_day(a.day)
     deck, pptx = day / "deck.json", day / "deck.pptx"
@@ -78,8 +95,7 @@ def cmd_build(a) -> int:
     if run([PY, str(HERE / "make_deck.py"), str(deck), "-o", str(pptx)]) != 0:
         return 1
     if not a.skip_voice:
-        if run([PY, str(HERE / "make_voice.py"), str(pptx), "--voice", a.voice,
-                f"--rate={a.rate}", "--outdir", str(day / "build")]) != 0:
+        if run(voice_cmd(a, pptx, day)) != 0:
             return 1
     cmd = [PY, str(HERE / "make_video.py"), str(pptx), "--build", str(day / "build"),
            "-o", str(day / "out.mp4")]
@@ -153,6 +169,12 @@ def main() -> int:
         p.add_argument("--pip", help="右下角小窗用的人像图/短片")
         p.add_argument("--voice", default="zh-CN-YunxiNeural")
         p.add_argument("--rate", default="-4%")
+        p.add_argument("--engine", default="edge", choices=["edge", "f5", "http"],
+                       help="edge 预置音色 / f5 本地克隆 / http 远程克隆(GPT-SoVITS api_v2)")
+        p.add_argument("--ref", help="参考音频，如 voices/me.wav（f5/http 必填）")
+        p.add_argument("--ref-text-file", default="voices/ref.txt", help="参考文本")
+        p.add_argument("--tts-url", help="http 引擎地址，如 http://127.0.0.1:9880")
+        p.add_argument("--speed", type=float, default=1.0)
 
     p = sub.add_parser("run", help="全流程：输入 → out.mp4")
     p.add_argument("inputs", nargs="*", help="文件/目录/URL/视频")

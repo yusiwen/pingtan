@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""deck.pptx speaker notes -> per-slide mp3 + timing.json + subs.srt (edge-tts, free).
+"""deck.pptx 的备注 -> 每页配音 + timing.json + subs.srt。
+
+音色来源三种（--engine）：
+  edge  预置音色（默认，免费，无需模型）
+  f5    本地声音克隆（--ref 你的录音 --ref-text 对应文字）
+  http  远程克隆服务，兼容 GPT-SoVITS api_v2（--tts-url http://127.0.0.1:9880）
 """
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
-import edge_tts
 from pptx import Presentation
+
+from tts import ext_for, synthesize
 
 LEAD_MS = 450   # 换页后的停顿
 TAIL_S = 0.30
@@ -37,19 +43,10 @@ def notes_per_slide(pptx_path: Path) -> list[str]:
     return out
 
 
-async def synth(text: str, voice: str, rate: str, volume: str, dest: Path):
-    for attempt in range(3):
-        try:
-            kw = dict(text=text, voice=voice, rate=rate, volume=volume)
-            if dest.exists() and dest.stat().st_size > 2000:
-                return
-            await edge_tts.Communicate(**kw).save(str(dest))
-            if dest.exists() and dest.stat().st_size > 2000:
-                return
-        except Exception as e:  # noqa: BLE001
-            if attempt == 2:
-                raise RuntimeError(f"TTS failed for {dest.name}: {e}") from e
-            await asyncio.sleep(2 * (attempt + 1))
+def synth(text: str, cfg: dict, dest: Path):
+    if dest.exists() and dest.stat().st_size > 2000:   # 断点续跑
+        return
+    synthesize(text, dest, **cfg)
 
 
 def split_cues(text: str, max_len: int = 26) -> list[str]:
@@ -89,7 +86,23 @@ def main() -> int:
     ap.add_argument("--rate", default="-4%", help="语速，负值更慢更稳")
     ap.add_argument("--volume", default="+0%")
     ap.add_argument("--outdir", default="build")
+    # 音色来源
+    ap.add_argument("--engine", default="edge", choices=["edge", "f5", "http"])
+    ap.add_argument("--ref", help="参考音频（f5/http 必填），如 voices/me.wav")
+    ap.add_argument("--ref-text", help="参考音频逐字稿；也可用 --ref-text-file")
+    ap.add_argument("--ref-text-file", help="参考文本文件，如 voices/ref.txt")
+    ap.add_argument("--tts-url", help="http 引擎地址，兼容 GPT-SoVITS api_v2")
+    ap.add_argument("--f5-model", default="F5TTS_v1_Base")
+    ap.add_argument("--speed", type=float, default=1.0, help="克隆时的语速倍数")
     args = ap.parse_args()
+
+    ref_text = args.ref_text
+    if not ref_text and args.ref_text_file:
+        ref_text = Path(args.ref_text_file).read_text(encoding="utf-8").strip()
+    cfg = {"engine": args.engine, "voice": args.voice, "rate": args.rate,
+           "volume": args.volume, "ref_audio": args.ref, "ref_text": ref_text,
+           "url": args.tts_url, "model": args.f5_model, "speed": args.speed}
+    ext = ext_for(args.engine)
 
     outdir = Path(args.outdir)
     audio_dir = outdir / "audio"
@@ -100,17 +113,16 @@ def main() -> int:
         print("!! 没有找到口播稿：请在 deck.json 里给每页写 notes")
         return 2
 
-    async def run_all():
-        for i, n in enumerate(notes, 1):
-            if n:
-                await synth(n, args.voice, args.rate, args.volume,
-                            audio_dir / f"slide-{i:02d}.mp3")
-
-    asyncio.run(run_all())
+    print(f"音色来源: {args.engine}"
+          + (f"  ref={args.ref}" if args.ref else "")
+          + (f"  url={args.tts_url}" if args.tts_url else ""), file=sys.stderr)
+    for i, n in enumerate(notes, 1):
+        if n:
+            synth(n, cfg, audio_dir / f"slide-{i:02d}{ext}")
 
     slides, cursor, srt_lines = [], 0.0, []
     for i, (n, text) in enumerate(zip(range(1, len(notes) + 1), notes), 1):
-        mp3 = audio_dir / f"slide-{i:02d}.mp3"
+        mp3 = audio_dir / f"slide-{i:02d}{ext}"
         if not text or not mp3.exists():
             dur_total = 1.2
             slides.append({"slide": i, "audio": None, "audio_s": 0.0,
