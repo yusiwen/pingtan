@@ -84,11 +84,11 @@ def _f5(text: str, dest: Path, ref_audio: Path, ref_text: str, model: str,
            "--ref_text", ref_text,
            "--gen_text", text,
            "--output_dir", str(dest.parent.resolve()),
-           "--output_file", dest.stem]
+           "--output_file", dest.name]   # 必须带扩展名，否则 soundfile 拒绝
     if speed != 1.0:
         cmd += ["--speed", f"{speed:g}"]
     r = subprocess.run(cmd, capture_output=True, text=True)
-    produced = dest.parent / f"{dest.stem}.wav"
+    produced = dest.parent / (dest.stem + ".wav")
     if not produced.exists():
         raise RuntimeError(f"f5 没有产出音频：\n{(r.stderr or r.stdout)[-1500:]}")
     if produced != dest:

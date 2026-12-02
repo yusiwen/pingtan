@@ -75,14 +75,23 @@ CPU int8 跑 small ≈ 13 倍速（3 分钟视频约 15 秒），medium 约 4 �
 默认音色是微软的预置音色，一听就是播音腔。换成你的声音只要三步：
 
 ```bash
-# 1. 照 voices/朗读稿.md 录 30 秒（手机录音就行），存成 voices/me-original.m4a
-# 2. 体检 + 归一化：会量时长/响度/信噪比/削波，不达标直接告诉你重录
+# 1. 照 voices/朗读稿.md 录 30–60 秒（手机录音就行），存成 voices/me-original.m4a
+# 2. 体检 + 归一化：量时长/响度/信噪比/削波，不达标直接告诉你重录
 .venv/bin/python voice_sample.py voices/me-original.m4a --ref-text voices/ref.txt
 
-# 3. 用克隆音色出片
+# 3. 切成克隆模型要的 8–12 秒参考片段（自动配上逐字稿）
+.venv/bin/python ref_cutter.py voices/me.wav --script voices/ref.txt
+#    → voices/refs/clip01.wav + clip01.txt ... 并告诉你推荐用哪段
+
+# 4. 用克隆音色出片
 .venv/bin/python slidecast.py run 材料.pdf --minutes 3 \
-    --engine f5 --ref voices/me.wav --ref-text-file voices/ref.txt
+    --engine f5 --ref voices/refs/clip01.wav --ref-text-file voices/refs/clip01.txt
 ```
+
+> **第 3 步别省**。实测：喂 35 秒音频配 158 字全文，模型按错误的语速估时长，
+> 成片 3 秒读完 56 个字、ASR 完全还原不出来；换成自动切出的 9.7 秒片段后，
+> 同样文本转出来 ASR 逐字还原正确、基频 130.6Hz 对参考 132.2Hz、频谱包络相似度 0.995
+> （对照组换成女声是 242Hz / 0.651）。
 
 三个引擎（`--engine`）：
 
@@ -111,11 +120,19 @@ uv pip install --python .venv-tts/bin/python f5-tts
 
 | 项 | 目标 | 为什么 |
 |---|---|---|
-| 时长 | 25–35 秒 | 太短学不全音色，太长模型只用前 10–15 秒 |
+| 总时长 | 30–60 秒 | 够 `ref_cutter.py` 切出 2–3 段候选 |
+| 单段片段 | 8–12 秒 | 零样本克隆只吃这个长度；超长会被截断导致语速错乱 |
 | 信噪比 | > 18 dB | 噪声会被一起克隆进去，成片一直"沙沙" |
 | 峰值 | < -1 dBTP | 削波破音会变成永久性失真 |
 | 响度 | 拉到 -20 LUFS | 太小模型会放大底噪 |
 | 内容 | 与 `ref.txt` 逐字一致 | 对不上会导致漏字、串词 |
+
+**验一下像不像**（不用耳朵也能判断一半）：把克隆出来的音频再转回文字，看是不是原文。
+
+```bash
+.venv/bin/python transcribe.py days/x/build/audio/slide-02-f5-clip01.wav --outdir /tmp/chk
+cat /tmp/chk/transcript.txt      # 和这页 notes 对一下：糊了/漏字=参考片段没选好
+```
 
 > **合规**：克隆自己的声音没问题，别克隆同事、讲师或任何第三方录音。公司若明确要求
 > "本人出镜讲解"，合成语音仍属代录——稳妥做法是拿成片当提词器自己录一遍。

@@ -103,6 +103,9 @@ def main() -> int:
            "volume": args.volume, "ref_audio": args.ref, "ref_text": ref_text,
            "url": args.tts_url, "model": args.f5_model, "speed": args.speed}
     ext = ext_for(args.engine)
+    # 文件名带音源标签，否则换引擎/换音色时会撞上上一轮的缓存（断点续跑只看文件在不在）
+    ref_stem = Path(args.ref).stem if args.ref else ""
+    tag = "" if args.engine == "edge" else f"-{args.engine}" + (f"-{ref_stem}" if ref_stem else "")
 
     outdir = Path(args.outdir)
     audio_dir = outdir / "audio"
@@ -118,11 +121,11 @@ def main() -> int:
           + (f"  url={args.tts_url}" if args.tts_url else ""), file=sys.stderr)
     for i, n in enumerate(notes, 1):
         if n:
-            synth(n, cfg, audio_dir / f"slide-{i:02d}{ext}")
+            synth(n, cfg, audio_dir / f"slide-{i:02d}{tag}{ext}")
 
     slides, cursor, srt_lines = [], 0.0, []
     for i, (n, text) in enumerate(zip(range(1, len(notes) + 1), notes), 1):
-        mp3 = audio_dir / f"slide-{i:02d}{ext}"
+        mp3 = audio_dir / f"slide-{i:02d}{tag}{ext}"
         if not text or not mp3.exists():
             dur_total = 1.2
             slides.append({"slide": i, "audio": None, "audio_s": 0.0,
