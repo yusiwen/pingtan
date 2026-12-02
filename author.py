@@ -344,15 +344,26 @@ def main() -> int:
         how = "script(规则)"
     else:
         print(f"调 LLM: {be[0]} / {be[1]['model']}", file=sys.stderr)
-        spec = parse_json(call_llm(be, prompt))
-        spec.setdefault("footer", footer)
-        how = f"llm({be[1]['model']})"
-        if args.mode == "auto":
-            chars = sum(len(s.get("notes") or "") for s in spec["slides"])
-            if chars < total * 0.5:  # 明显偷懒就退回规则模式
-                print(f"  LLM 只写了 {chars} 字，少于目标 {total} 的一半，退回规则模式", file=sys.stderr)
-                spec = script_mode(source, minutes, footer)
-                how = "script(兜底)"
+        try:
+            spec = parse_json(call_llm(be, prompt))
+            spec.setdefault("footer", footer)
+            how = f"llm({be[1]['model']})"
+            if args.mode == "auto":
+                chars = sum(len(s.get("notes") or "") for s in spec["slides"])
+                if chars < total * 0.5:  # 明显偷懒就退回规则模式
+                    print(f"  LLM 只写了 {chars} 字，少于目标 {total} 的一半，退回规则模式",
+                          file=sys.stderr)
+                    spec = script_mode(source, minutes, footer)
+                    how = "script(LLM 太短兜底)"
+        except Exception as e:  # noqa: BLE001  网络/额度/JSON 坏掉都不该崩
+            print(f"  ! LLM 调用失败: {type(e).__name__}: {str(e)[:300]}", file=sys.stderr)
+            Path(args.out + ".prompt.md").write_text(prompt, encoding="utf-8")
+            if args.mode == "llm":
+                print(f"提示词已写到 {args.out}.prompt.md，可以手动喂给模型", file=sys.stderr)
+                return 2
+            print("  退回规则模式（--mode auto）", file=sys.stderr)
+            spec = script_mode(source, minutes, footer)
+            how = "script(LLM 失败兜底)"
 
     validate(spec)
     Path(args.out).write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
