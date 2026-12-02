@@ -1,46 +1,99 @@
-# slidecast · 每晚 · 培训材料 → PPT → 演讲视频
+# slidecast · 材料/视频 → PPT → 带口播的演讲视频
 
-一条命令出片，全本地/免费（edge-tts 不要 key，LibreOffice + ffmpeg 干活）。
+一条命令出片。两种输入都吃：**课程文案（pdf/docx/pptx/md/网页）** 和 **现成的视频/音频（走 ASR 转文字）**。
+全本地、免费：LibreOffice + pdftoppm + ffmpeg + edge-tts + faster-whisper，不要任何 API key。
 
 ```bash
 cd ~/git/slidecast
 
-# 1. 把当天的材料丢进去（pdf / docx / pptx / md / txt 都行，可多个）
-mkdir -p days/2026-12-03/materials
-cp ~/Downloads/第3讲*.pdf days/2026-12-03/materials/
+# 文案 → 视频（3 分钟）
+.venv/bin/python slidecast.py run 第3讲.pdf --minutes 3
 
-# 2. 抽文本（也可以跳过，直接看原文件）
-.venv/bin/python extract.py days/2026-12-03/materials -o days/2026-12-03/material.txt
+# 视频 → 新视频（先把原片讲的内容转成文字，再重新排版配音）
+.venv/bin/python slidecast.py run 录屏.mp4 --minutes 3 --asr-model small
 
-# 3. 生成 days/2026-12-03/deck.json（用 prompt.md 里的提示词，或直接跟 Hermes 说一句）
-
-# 4. 出片
-.venv/bin/python run.py days/2026-12-03 --voice zh-CN-YunxiNeural
+# 混着喂：材料 + 录屏一起当素材
+.venv/bin/python slidecast.py run 材料目录/ 录屏.mp4 -d days/2026-12-03
 # → days/2026-12-03/out.mp4   1920x1080 / 30fps / 带字幕
 ```
 
-## 组成
+## 流程
+
+```
+任一输入 ──ingest.py──> source.md ──author.py──> deck.json ──make_deck.py──> pptx
+                                                              │
+                            make_voice.py（edge-tts 逐页配音 + SRT）
+                                                              │
+                            make_video.py（PDF→PNG→按语音时长拼→烧字幕）──> out.mp4
+```
 
 | 文件 | 作用 |
 |---|---|
-| `extract.py` | 材料 → 纯文本（pdf/docx/pptx/html 全吃） |
+| `slidecast.py` | CLI 总入口：`run` / `ingest` / `author` / `build` / `asr` / `doctor` |
+| `ingest.py` | 任意输入 → `source.md`（pdf/docx/pptx/md/html/URL/**视频音频**） |
+| `transcribe.py` | 视频/音频 → 文字稿（faster-whisper 本地，带时间轴 + SRT） |
+| `author.py` | `source.md` → `deck.json`（LLM 重写 / 规则切分两种模式） |
 | `make_deck.py` | `deck.json` → 16:9 PPT，`notes` 写进口播备注 |
 | `make_voice.py` | 每页 notes → edge-tts 语音 + `timing.json` + `subs.srt` |
 | `make_video.py` | PPT → PDF → 每页 1080p PNG → 按语音时长拼段 → 烧字幕 → mp4 |
-| `run.py` | 串起来，每天一条命令 |
+
+## 两个关键开关
+
+**`--mode`：谁来写讲稿**
+
+| 模式 | 说明 |
+|---|---|
+| `script` | 纯规则：材料按小节切页，原文直接当口播稿。不联网、不需模型，永远可用 |
+| `llm` | 调 LLM 改写成讲师口吻（真讲稿，质量差别很大） |
+| `auto`（默认） | 有 LLM 就用 `llm`；LLM 写得太短就退回 `script` |
+
+LLM 后端按顺序探测，设环境变量即可：
+
+```bash
+# OpenAI 兼容（DeepSeek / Moonshot / 本地 vLLM / ollama 的 /v1 都行）
+export OPENAI_API_KEY=sk-xxx
+export OPENAI_BASE_URL=https://api.deepseek.com/v1
+export SLIDECAST_MODEL=deepseek-chat
+
+# 或者直接用本地 ollama（需要先 ollama pull 一个对话模型）
+export SLIDECAST_OLLAMA_MODEL=qwen3:8b
+
+# 都没有？把提示词导出来自己喂给 Hermes / 任何模型
+.venv/bin/python slidecast.py author -d days/x --dry-run   # → deck.json.prompt.md
+```
+
+**`--asr-model`：视频转文字用多大模型**
+
+`tiny`（75MB，会议速记水平）< `small`（480MB，默认）< `medium`（1.5GB，中文准确率明显更好）。
+CPU int8 跑 small ≈ 13 倍速（3 分钟视频约 15 秒），medium 约 4 倍速。
+
+> ASR 稿**必须自己扫一眼**：small 在真实人声上会出现「环节→缓解」「握压→卧压」这类同音错字，
+> 这些错字会进入 PPT 和口播稿。正式交之前换 `medium` 或手工改 `source.md`。
 
 ## 常用参数
 
 ```bash
---voice zh-CN-YunxiNeural      # 男声，偏活泼；女声 zh-CN-XiaoxiaoNeural；新闻腔 zh-CN-YunyangNeural
---rate=-4%                     # 语速（默认 -4%，慢一点更像真人）
---no-subs                      # 不烧字幕，省一次重编码
---skip-voice                   # 只改版式，语音复用（改 deck.json 排版时用）
---pip 我的照片.png             # 右下角小窗（见下方风险提示）
+--minutes 5                    # 目标时长（决定页数和口播字数）
+--voice zh-CN-YunxiNeural      # 男声；女声 zh-CN-XiaoxiaoNeural；新闻腔 zh-CN-YunyangNeural
+--rate=-4%                     # 语速（注意等号，argparse 会把 "-4%" 当选项）
+--no-subs                      # 不烧字幕
+--skip-voice                   # 只改版式，复用已有语音
+--pip 我的照片.png             # 右下角小窗（见风险提示）
+-d days/2026-12-03             # 工作目录，默认 days/<今天>
+.venv/bin/python slidecast.py doctor    # 环境自检
 ```
 
-`make_deck.py` 单独跑：`.venv/bin/python make_deck.py days/x/deck.json -o x.pptx`，然后
-`soffice --headless --convert-to pdf x.pptx` 看效果。
+## 目录
+
+```
+days/2026-12-03/
+  materials/          # 你把原始材料丢这
+  source.md           # ingest 产出（统一文本）
+  deck.json           # author 产出（可手工改，改完 build 即可）
+  deck.pptx
+  build/              # audio/ timing.json subs.srt asr/ video/
+  out.mp4
+```
 
 ## deck.json 结构
 
@@ -48,28 +101,31 @@ cp ~/Downloads/第3讲*.pdf days/2026-12-03/materials/
 {"title":"Day 3 xxx","subtitle":"副标题","footer":"页脚",
  "slides":[
    {"type":"cover","subtitle":"多行副标题\n汇报人：xxx"},
-   {"type":"section","kicker":"PART 01","title":"一、xxx"},
+   {"type":"section","kicker":"PART 01","title":"一、xxx","notes":"口播稿"},
    {"type":"bullets","kicker":"PART 01","title":"标题","bullets":["要点",{"text":"子要点","level":1}],"notes":"口播稿"},
    {"type":"statement","big":"「一句结论」","sub":"补充一行","notes":"口播稿"}
  ]}
 ```
 
-页码/页脚自动加。**每页 `notes` 就是口播稿**，没 notes 的页会静音 1.2 秒。
+**每页 `notes` 就是口播稿**（唯一真相来源，别放旁挂文件）。没 notes 的页会静音 1.2 秒。
 
 ## 时长怎么控
 
-中文 TTS 约 4.6 字/秒（`--rate=-4%` 时）。
+中文 TTS 约 4.6 字/秒（`--rate=-4%`）。
 
 | 要求 | 口播总字数 | 页数 |
 |---|---|---|
-| 3 分钟 | ~800 字 | 5–6 |
+| 3 分钟 | ~800 字 | 5–7 |
 | 5 分钟 | ~1350 字 | 7–9 |
 | 8 分钟 | ~2200 字 | 10–12 |
 
-`make_deck.py` 打完会直接打印估算时长。
+材料不够长时 `author.py` 会警告「撑不满 X 分钟」——别指望它凭空补内容。
 
 ## 风险提示
 
-- 字幕时间轴是按字数**按比例估算**的，不是强制对齐；语速慢的句子字幕会略超前。要精准就换 forced-alignment（whisperx 等），一般没必要。
-- `--pip` 贴一张静态人像会一眼看出是假的（人不眨眼）。要"开着摄像头"的效果，只有两个诚实选择：真录一段自己，或者干脆不放大窗口 —— 屏幕共享型视频本来就没有人像。
-- 如果公司明确要求"本人出镜讲解"，合成视频属于代录，被追问会很尴尬。稳妥用法：拿 `out.mp4` 当**提词器和排版底稿**，自己对着它录一遍（3 倍速都行，10 分钟完事）；或者交 PPT + 合成版，但内容你确实过了一遍。
+- **字幕时间轴是按字数比例估算的**，不是强制对齐；语速慢的句子字幕会略超前。
+- **`script` 模式的标题是切分出来的**：材料本身没有小节标题（典型如 ASR 稿）时，标题会取第一句，
+  可能比较随机。要像样的讲稿就上 `llm` 模式，或手工在 `source.md` 里加 `## 小节标题`。
+- **`--pip` 贴静态人像一眼假**（人不眨眼）。屏幕共享型视频本来就没有人像。
+- **如果公司明确要求"本人出镜讲解"，合成视频属于代录**。稳妥用法：拿 `out.mp4` 当提词器和
+  排版底稿自己录一遍（10 分钟），或者交合成版但内容你确实过了一遍。

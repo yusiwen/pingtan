@@ -2,13 +2,19 @@
 __pycache__/
 *.pyc
 
-# 每次跑出来的中间产物（体积大、可重生成）
-days/*/build/
-days/*/out.mp4
-days/*/out.srt
-days/*/frames/
-days/*/*.pptx
-days/*/material.txt
+# 每天的活儿是私活，只留 demo 当样例
+/days/**
+!/days/demo/
+!/days/demo/**
+
+# 中间产物与成片（体积大、可重生成）
+days/demo/build/
+days/demo/out.mp4
+days/demo/frames/
+days/demo/*.pptx
+days/demo/source.md
+days/demo/material.txt
+days/demo/deck.json.prompt.md
 
 # 源材料可能含内部资料，默认不入库
 days/*/materials/
