@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>声音采集 · slidecast</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
+    --ink:#e8ecf2; --dim:#9aa4b2; --accent:#5b8cff; --ok:#3ecf8e; --warn:#ffb84d; --bad:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:820px;margin:0 auto;padding:24px 20px 64px}
+  h1{font-size:22px;margin:0 0 4px;font-weight:650}
+  .sub{color:var(--dim);font-size:14px;margin-bottom:22px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+  .panel h2{font-size:15px;margin:0 0 12px;color:var(--dim);font-weight:600;letter-spacing:.04em}
+  #script{font-size:17px;line-height:2;white-space:pre-wrap;max-height:300px;overflow:auto;
+          padding-right:6px;color:#dfe5ee}
+  #script::-webkit-scrollbar{width:8px}
+  #script::-webkit-scrollbar-thumb{background:#2c323d;border-radius:4px}
+  .row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  button{font:inherit;cursor:pointer;border-radius:11px;border:1px solid var(--line);
+         background:var(--panel2);color:var(--ink);padding:11px 18px;transition:.15s}
+  button:hover:not(:disabled){border-color:#3d4553;background:#242a35}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:hover:not(:disabled){background:#6f9aff}
+  button.rec{background:#e6503f;border-color:#e6503f;color:#fff;font-weight:600}
+  button.rec:hover:not(:disabled){background:#f5624f}
+  button.ghost{background:transparent}
+  .timer{font-variant-numeric:tabular-nums;font-size:30px;font-weight:600;letter-spacing:.02em}
+  .timer.good{color:var(--ok)} .timer.low{color:var(--dim)}
+  .meter{height:8px;background:#222834;border-radius:5px;overflow:hidden;flex:1;min-width:140px}
+  .meter > i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3ecf8e,#ffb84d 75%,#ff6b6b);
+             transition:width .06s linear}
+  .hint{color:var(--dim);font-size:13px}
+  .chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .chip{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px}
+  .chip b{display:block;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+  .chip span{color:var(--dim)}
+  .banner{border-radius:11px;padding:12px 14px;font-size:14px;margin-top:14px}
+  .banner.ok{background:rgba(62,207,142,.12);border:1px solid rgba(62,207,142,.35);color:#9ff0c8}
+  .banner.bad{background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.35);color:#ffb3b3}
+  .banner ul{margin:8px 0 0;padding-left:18px}
+  .banner li{margin:3px 0}
+  .clips{display:flex;flex-direction:column;gap:12px}
+  .clip{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel2)}
+  .clip.pick{border-color:var(--accent);box-shadow:0 0 0 1px rgba(91,140,255,.25)}
+  .clip .head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+  .clip .name{font-weight:600}
+  .badge{font-size:12px;padding:3px 9px;border-radius:999px;background:rgba(91,140,255,.16);
+         color:#a9c4ff;border:1px solid rgba(91,140,255,.35)}
+  .clip .body{font-size:14px;color:#c6cee0;line-height:1.7;margin-bottom:10px}
+  audio{width:100%;height:36px;filter:invert(.92) hue-rotate(180deg)}
+  code{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:10px 12px;
+       display:block;font-size:13px;color:#b9ffd8;overflow-x:auto;white-space:pre;margin-top:10px;
+       font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid #3d4553;border-top-color:var(--accent);
+        border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:7px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  details summary{cursor:pointer;color:var(--dim);font-size:14px}
+  .filezone{margin-top:12px}
+  .filezone input[type=file]{color:var(--dim);font-size:14px}
+  .foot{color:#5f6875;font-size:12px;margin-top:28px;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>声音采集</h1>
+  <div class="sub">照下面的稿子录一段，服务端会自动体检并切出克隆用的参考片段。</div>
+
+  <div class="panel">
+    <h2>朗读稿 <span id="chars" class="hint"></span></h2>
+    <div id="script">加载中…</div>
+    <div class="hint" style="margin-top:12px">
+      要求：安静房间 · 离麦 20–30 cm · <b id="target">30–60 秒</b> · 一字不差 · 不要念标题
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>录音</h2>
+    <div class="row">
+      <button id="recBtn" class="rec">● 开始录音</button>
+      <div id="timer" class="timer low">00:00</div>
+      <div class="meter"><i id="level"></i></div>
+    </div>
+    <div class="hint" id="recHint" style="margin-top:10px">点开始后浏览器会请求麦克风权限。</div>
+
+    <div class="filezone">
+      <details>
+        <summary>已经有录音了？直接上传（m4a / mp3 / wav / webm）</summary>
+        <input id="fileInput" type="file" accept="audio/*" style="margin-top:10px">
+      </details>
+    </div>
+  </div>
+
+  <div id="report" class="panel" style="display:none">
+    <h2>体检结果</h2>
+    <div class="chips" id="chips"></div>
+    <div id="verdict"></div>
+    <div class="row" style="margin-top:16px">
+      <button id="splitBtn" class="primary">切成克隆参考片段</button>
+      <span class="hint" id="splitHint">要走本地 ASR，大约 20–40 秒</span>
+    </div>
+  </div>
+
+  <div id="clipsBox" class="panel" style="display:none">
+    <h2>候选片段 <span class="hint">（听了没糊就用带推荐标记的那段）</span></h2>
+    <div class="clips" id="clips"></div>
+  </div>
+
+  <div id="nextBox" class="panel" style="display:none">
+    <h2>下一步</h2>
+    <div class="hint">出片时带上这几个参数：</div>
+    <code id="nextCmd"></code>
+  </div>
+
+  <div class="foot">
+    录音只存在本机 <code style="display:inline;padding:2px 6px">voices/</code> 下，不会外传。服务不加鉴权，别暴露到公网。
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let mediaRecorder = null, chunks = [], stream = null, audioCtx = null, rafId = null;
+let startedAt = 0, tickId = null;
+
+async function loadScript(){
+  try{
+    const r = await fetch('/api/script');
+    const j = await r.json();
+    const text = (j.text || '').replace(/^#.*$/gm, '').trim();
+    $('#script').textContent = text;
+    $('#chars').textContent = `· ${text.replace(/\s/g,'').length} 字`;
+  }catch(e){ $('#script').textContent = '读不到 voices/ref.txt'; }
+}
+
+function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'); }
+
+function startTimer(){
+  startedAt = Date.now();
+  tickId = setInterval(()=>{
+    const s = (Date.now()-startedAt)/1000;
+    const t = $('#timer');
+    t.textContent = fmt(s);
+    t.className = 'timer ' + (s>=28 ? 'good' : 'low');
+  }, 100);
+}
+
+async function startRec(){
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({audio:{
+      channelCount:1, echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+  }catch(e){
+    $('#recHint').textContent = '拿不到麦克风：' + e.message + '（需要用 http://127.0.0.1 或 https 打开）';
+    return;
+  }
+  const mime = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m)) || '';
+  mediaRecorder = new MediaRecorder(stream, mime ? {mimeType:mime} : undefined);
+  chunks = [];
+  mediaRecorder.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
+  mediaRecorder.onstop = () => {
+    const blob = new Blob(chunks, {type: mime || 'audio/webm'});
+    stream.getTracks().forEach(t=>t.stop());
+    cancelAnimationFrame(rafId); $('#level').style.width = '0%';
+    $('#recBtn').textContent = '● 重新录音'; $('#recBtn').className = 'rec';
+    $('#recBtn').disabled = false;
+    uploadBlob(blob, (mime.includes('mp4') ? 'rec.mp4' : 'rec.webm'));
+  };
+  mediaRecorder.start();
+  // 电平表
+  audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+  const src = audioCtx.createMediaStreamSource(stream);
+  const an = audioCtx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+  const buf = new Uint8Array(an.fftSize);
+  const draw = ()=>{
+    an.getByteTimeDomainData(buf);
+    let peak = 0;
+    for(let i=0;i<buf.length;i++) peak = Math.max(peak, Math.abs(buf[i]-128)/128);
+    $('#level').style.width = Math.min(100, peak*140) + '%';
+    rafId = requestAnimationFrame(draw);
+  };
+  draw();
+  $('#recBtn').textContent = '■ 停止并提交'; $('#recBtn').className = 'primary';
+  $('#recHint').textContent = '正在录音…读到 30 秒以上再停，最长别超过 70 秒。';
+  startTimer();
+}
+
+function stopRec(){
+  if(mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+  clearInterval(tickId);
+  $('#recHint').textContent = '上传中…';
+}
+
+async function uploadBlob(blob, filename){
+  $('#recHint').innerHTML = '<span class="spin"></span>上传并体检中…';
+  const r = await fetch('/api/record', {method:'POST', body:blob,
+    headers:{'Content-Type':'application/octet-stream','X-Filename':filename}});
+  const j = await r.json();
+  $('#recHint').textContent = j.error ? ('失败：'+j.error) : '已上传，见下方体检结果。';
+  if(!j.error) renderReport(j);
+}
+
+function chip(label, value, unit=''){
+  const d = document.createElement('div');
+  d.className = 'chip';
+  d.innerHTML = `<span>${label}</span><b>${value ?? '—'}${unit}</b>`;
+  return d;
+}
+
+function renderReport(rep){
+  $('#report').style.display = 'block';
+  const c = $('#chips'); c.innerHTML = '';
+  c.append(chip('时长', rep.duration, ' s'),
+           chip('响度', rep.lufs, ' LUFS'),
+           chip('真峰值', rep.true_peak, ' dBTP'),
+           chip('信噪比', rep.snr, ' dB'),
+           chip('语速', rep.speech_rate, ' 字/秒'));
+  const v = $('#verdict'); v.innerHTML = '';
+  const div = document.createElement('div');
+  if(rep.ok){
+    div.className = 'banner ok';
+    div.innerHTML = '✅ 达标，可以往下切片段。';
+    $('#splitBtn').disabled = false;
+  }else{
+    div.className = 'banner bad';
+    div.innerHTML = '❌ 建议重录后再切。<ul>' +
+      (rep.warnings||[]).map(w=>`<li>${w}</li>`).join('') + '</ul>';
+    $('#splitBtn').disabled = !(rep.duration >= 8);
+    if(!rep.duration || rep.duration < 8) $('#splitBtn').disabled = true;
+  }
+  if(rep.ok && (rep.warnings||[]).length){
+    div.innerHTML += '<ul>'+rep.warnings.map(w=>`<li>${w}</li>`).join('')+'</ul>';
+  }
+  v.append(div);
+}
+
+async function split(){
+  $('#splitBtn').disabled = true;
+  $('#splitHint').innerHTML = '<span class="spin"></span>ASR 切分中…（首次会加载模型，约 20–40 秒）';
+  const r = await fetch('/api/split', {method:'POST'});
+  const j = await r.json();
+  $('#splitBtn').disabled = false;
+  $('#splitHint').textContent = '要走本地 ASR，大约 20–40 秒';
+  if(j.error){ $('#splitHint').textContent = '失败：'+j.error; return; }
+  renderClips(j);
+}
+
+function renderClips(j){
+  $('#clipsBox').style.display = 'block';
+  const box = $('#clips'); box.innerHTML = '';
+  (j.clips||[]).forEach(c=>{
+    const el = document.createElement('div');
+    el.className = 'clip' + (c.recommended ? ' pick' : '');
+    el.innerHTML = `
+      <div class="head">
+        <div><span class="name">${c.name}</span>
+          <span class="hint">· ${c.dur}s · ${c.chars} 字 · ${c.rate} 字/秒</span></div>
+        ${c.recommended ? '<span class="badge">推荐</span>' : ''}
+      </div>
+      <div class="body">${c.body || ''}</div>
+      <audio controls preload="none" src="/api/clip/${c.name}"></audio>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" data-pick="${c.name}">用这段出片</button>
+      </div>`;
+    box.append(el);
+  });
+  box.querySelectorAll('[data-pick]').forEach(b=>{
+    b.onclick = async ()=>{
+      const name = b.dataset.pick;
+      const r = await fetch('/api/choose?name='+encodeURIComponent(name), {method:'POST'});
+      const j2 = await r.json();
+      if(j2.error){ alert(j2.error); return; }
+      $('#nextBox').style.display='block';
+      $('#nextCmd').textContent = 'cd ~/git/slidecast\n.venv/bin/python slidecast.py run 材料.pdf --minutes 3 ' + j2.cmd;
+    };
+  });
+}
+
+async function restore(){
+  const j = await (await fetch('/api/state')).json();
+  if(j.clips && j.clips.length){
+    renderClips({clips: j.clips.map(c=>({...c, body:c.text}))});
+  }
+  if(j.choice){
+    $('#nextBox').style.display='block';
+    $('#nextCmd').textContent = 'cd ~/git/slidecast\n.venv/bin/python slidecast.py run 材料.pdf --minutes 3 ' + j.choice.cmd;
+  }
+}
+
+$('#recBtn').onclick = ()=>{ (mediaRecorder && mediaRecorder.state==='recording') ? stopRec() : startRec(); };
+$('#splitBtn').onclick = split;
+$('#fileInput').onchange = e=>{
+  const f = e.target.files[0]; if(!f) return;
+  uploadBlob(f, f.name);
+};
+loadScript().then(restore);
+</script>
+</body>
+</html>

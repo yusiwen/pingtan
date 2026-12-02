@@ -100,36 +100,24 @@ def normalize(src: Path, dest: Path, target_lufs: float = -20.0) -> float:
     return out["lufs"]
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("src", help="原始录音（手机 m4a/微信 amr/wav 都行）")
-    ap.add_argument("-o", "--out", default="voices/me.wav")
-    ap.add_argument("--ref-text", help="参考文本路径，写进 voices/ref.txt 备用")
-    ap.add_argument("--no-normalize", action="store_true")
-    args = ap.parse_args()
-
-    src = Path(args.src)
-    if not src.exists():
-        print(f"找不到 {src}", file=sys.stderr)
-        return 2
-
+def analyze(src: Path, out: Path, ref_text: Path | None,
+            do_normalize: bool = True) -> dict:
+    """体检 + 归一化，返回结构化结果（CLI 打印和 HTTP 服务共用）。"""
     info = ffprobe(src)
     loud = loudness(src)
     snr, silent = snr_and_silence(src)
 
     warn: list[str] = []
     ok = True
-    print(f"文件     {src}  ({info['codec']}, {info['dur']:.1f}s, "
-          f"{info['sr']}Hz, {info['ch']}ch)")
     if info["dur"] < MIN_OK:
         warn.append(f"太短（{info['dur']:.1f}s）：至少 {MIN_OK:.0f}s，理想 {IDEAL_LO:.0f}–{IDEAL_HI:.0f}s")
         ok = False
     elif not (IDEAL_LO <= info["dur"] <= IDEAL_HI):
-        warn.append(f"时长 {info['dur']:.1f}s 不在理想区间 {IDEAL_LO:.0f}–{IDEAL_HI:.0f}s（能用，但一段 30s 的更稳）")
+        warn.append(f"时长 {info['dur']:.1f}s 不在理想区间 {IDEAL_LO:.0f}–{IDEAL_HI:.0f}s"
+                    f"（能用，但 30s 左右更稳）")
     if info["sr"] < 16000:
-        warn.append(f"采样率只有 {info['sr']}Hz，建议 ≥16k（手机录音一般 44.1k/48k，说明被压缩过）")
+        warn.append(f"采样率只有 {info['sr']}Hz，建议 ≥16k")
     if loud:
-        print(f"响度     {loud['lufs']:.1f} LUFS / 真峰值 {loud['tp']:.1f} dBTP / LRA {loud['lra']:.1f}")
         if loud["tp"] > -0.5:
             warn.append(f"峰值 {loud['tp']:.1f} dBTP 接近 0，可能已经削波破音——离麦远一点重录")
             ok = False
@@ -138,38 +126,80 @@ def main() -> int:
             ok = False
         elif loud["lufs"] > -12:
             warn.append(f"整体太响（{loud['lufs']:.1f} LUFS），容易失真")
-    print(f"信噪比   约 {snr:.0f} dB   静音占比 {silent*100:.0f}%")
     if snr < 18:
         warn.append(f"信噪比只有 {snr:.0f} dB，环境噪声偏大；关空调风扇、换小房间、别用免提外放")
         ok = False
     if silent > 0.55:
-        warn.append(f"静音占比 {silent*100:.0f}%，停顿太多；参考音频里长停顿会让克隆模型学出拖音")
+        warn.append(f"静音占比 {silent*100:.0f}%，停顿太多；长停顿会让克隆模型学出拖音")
 
-    if args.ref_text:
-        rt = Path(args.ref_text)
-        if rt.exists():
-            text = re.sub(r"\s+", "", rt.read_text(encoding="utf-8"))
-            print(f"参考文本 {rt}（{len(text)} 字，无空格版）")
-            if info["dur"] > 0:
-                rate = len(text) / info["dur"]
-                hint = "  ← 和录音时长对不上，确认没漏读/多读" if (rate < 2.2 or rate > 6.5) else ""
-                print(f"          语速 {rate:.1f} 字/秒{hint}")
-        else:
-            warn.append(f"参考文本 {args.ref_text} 不存在")
+    rate = None
+    if ref_text and ref_text.exists():
+        text = re.sub(r"\s+", "", ref_text.read_text(encoding="utf-8"))
+        if info["dur"] > 0:
+            rate = len(text) / info["dur"]
+            if rate < 2.2 or rate > 6.5:
+                warn.append(f"语速 {rate:.1f} 字/秒，和你念的原文对不上——确认没漏读/多读")
+    elif ref_text:
+        warn.append(f"参考文本 {ref_text} 不存在")
 
-    out = Path(args.out)
-    if not args.no_normalize:
+    got = None
+    dest = src
+    if do_normalize:
         got = normalize(src, out)
-        print(f"归一化   → {out}  ({got:.1f} LUFS, 24k mono pcm16)")
-    else:
-        out = src
+        dest = out
 
-    if warn:
+    return {
+        "file": str(src), "out": str(dest),
+        "duration": round(info["dur"], 2), "sample_rate": info["sr"],
+        "channels": info["ch"], "codec": info["codec"],
+        "lufs": round(loud["lufs"], 1) if loud else None,
+        "true_peak": round(loud["tp"], 1) if loud else None,
+        "lra": round(loud["lra"], 1) if loud else None,
+        "snr": round(snr), "silence_ratio": round(silent, 3),
+        "speech_rate": round(rate, 2) if rate else None,
+        "normalized_lufs": round(got, 1) if got is not None else None,
+        "ok": ok, "warnings": warn,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src", help="原始录音（手机 m4a/微信 amr/wav 都行）")
+    ap.add_argument("-o", "--out", default="voices/me.wav")
+    ap.add_argument("--ref-text", help="参考文本路径，写进 voices/ref.txt 备用")
+    ap.add_argument("--no-normalize", action="store_true")
+    ap.add_argument("--json", action="store_true", help="只输出 JSON（给服务端用）")
+    args = ap.parse_args()
+
+    src = Path(args.src)
+    if not src.exists():
+        if args.json:
+            print(json.dumps({"error": f"找不到 {src}"}, ensure_ascii=False))
+        else:
+            print(f"找不到 {src}", file=sys.stderr)
+        return 2
+
+    rep = analyze(src, Path(args.out), Path(args.ref_text) if args.ref_text else None,
+                  not args.no_normalize)
+    if args.json:
+        print(json.dumps(rep, ensure_ascii=False))
+        return 0 if rep["ok"] else 1
+
+    print(f"文件     {rep['file']}  ({rep['codec']}, {rep['duration']:.1f}s, "
+          f"{rep['sample_rate']}Hz, {rep['channels']}ch)")
+    if rep["lufs"] is not None:
+        print(f"响度     {rep['lufs']:.1f} LUFS / 真峰值 {rep['true_peak']:.1f} dBTP / LRA {rep['lra']:.1f}")
+    print(f"信噪比   约 {rep['snr']} dB   静音占比 {rep['silence_ratio']*100:.0f}%")
+    if rep["speech_rate"]:
+        print(f"语速     {rep['speech_rate']:.1f} 字/秒")
+    if rep["normalized_lufs"] is not None:
+        print(f"归一化   → {rep['out']}  ({rep['normalized_lufs']:.1f} LUFS, 24k mono pcm16)")
+    if rep["warnings"]:
         print("\n需要注意：")
-        for w in warn:
+        for w in rep["warnings"]:
             print("  ! " + w)
-    print("\n" + ("✅ 可以拿去做参考音频" if ok else "❌ 建议重录后再用"))
-    return 0 if ok else 1
+    print("\n" + ("✅ 可以拿去做参考音频" if rep["ok"] else "❌ 建议重录后再用"))
+    return 0 if rep["ok"] else 1
 
 
 if __name__ == "__main__":

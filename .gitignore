@@ -27,3 +27,8 @@ voices/*.mp3
 voices/*.m4a
 voices/*.amr
 voices/*.flac
+voices/takes/
+voices/refs/
+voices/CHOICE.json
+voices/me.wav
+voices/me-original.*

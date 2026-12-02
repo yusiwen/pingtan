@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import re
 import subprocess
 import sys
@@ -120,19 +121,41 @@ def main() -> int:
     ap.add_argument("--hi", type=float, default=12.0)
     ap.add_argument("--max-clips", type=int, default=3)
     ap.add_argument("--asr-model", default="small")
+    ap.add_argument("--json", action="store_true", help="只输出 JSON（给服务端用）")
     args = ap.parse_args()
 
     script = re.sub(r"\s+", "", Path(args.script).read_text(encoding="utf-8"))
     segs = asr_segments(Path(args.audio), args.asr_model)
     if not segs:
-        print("ASR 没拿到内容", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"error": "ASR 没拿到内容"}, ensure_ascii=False))
+        else:
+            print("ASR 没拿到内容", file=sys.stderr)
         return 1
     aligned = align_to_script(segs, script)
     clips = cut_clips(Path(args.audio), aligned, script, Path(args.outdir),
                       args.lo, args.hi, args.max_clips)
     if not clips:
-        print(f"没切出 {args.lo:g}-{args.hi:g} 秒的片段——录音太短或停顿太少", file=sys.stderr)
+        msg = f"没切出 {args.lo:g}-{args.hi:g} 秒的片段——录音太短或停顿太少"
+        if args.json:
+            print(json.dumps({"error": msg}, ensure_ascii=False))
+        else:
+            print(msg, file=sys.stderr)
         return 1
+
+    best = max(clips, key=lambda c: (min(c["chars"] / c["dur"], 4.6), c["chars"]))
+    for c in clips:
+        c["name"] = Path(c["clip"]).name
+        c["text_name"] = Path(c["text"]).name
+        c["rate"] = round(c["chars"] / c["dur"], 2)
+        c["recommended"] = c["name"] == Path(best["clip"]).name
+    if args.json:
+        print(json.dumps({"clips": clips,
+                          "best": Path(best["clip"]).name,
+                          "cmd": f"--engine f5 --ref {best['clip']} "
+                                 f"--ref-text-file {best['text']}"},
+                         ensure_ascii=False))
+        return 0
 
     print(f"切出 {len(clips)} 段参考片段（{args.outdir}/）:")
     for c in clips:
@@ -140,7 +163,6 @@ def main() -> int:
         print(f"  {Path(c['clip']).name}  {c['dur']:.1f}s  {c['chars']} 字  "
               f"语速 {rate:.1f} 字/秒")
         print(f"      {c['body'][:40]}{'…' if len(c['body'])>40 else ''}")
-    best = max(clips, key=lambda c: (min(c["chars"] / c["dur"], 4.6), c["chars"]))
     print(f"\n推荐先用 {Path(best['clip']).name}")
     print(f"  用法：--engine f5 --ref {best['clip']} --ref-text-file {best['text']}")
     return 0
