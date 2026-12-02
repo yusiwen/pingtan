@@ -16,11 +16,11 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import re
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 import time
@@ -231,22 +231,6 @@ def audio_input_present() -> bool:
         return True   # 判不了就别吓人
 
 
-def ensure_cert(cert: Path, key: Path) -> None:
-    """手机录音必须走 HTTPS：Chrome/Safari 只对 localhost 例外放行 getUserMedia，
-    局域网 IP 走 http 会被直接拒绝。自签证书点一次"继续访问"就能用。"""
-    if cert.exists() and key.exists():
-        return
-    cert.parent.mkdir(parents=True, exist_ok=True)
-    ip = lan_ip()
-    san = f"subjectAltName=IP:127.0.0.1,IP:{ip},DNS:localhost"
-    subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-         "-keyout", str(key), "-out", str(cert), "-days", "365",
-         "-subj", f"/CN={ip}", "-addext", san],
-        check=True, capture_output=True)
-    print(f"自签证书已生成：{cert}（SAN: 127.0.0.1, {ip}, localhost）")
-
-
 def lan_ip() -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -262,10 +246,6 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--https", action="store_true",
-                    help="用自签证书起 HTTPS（手机录音必须开这个）")
-    ap.add_argument("--cert", default="certs/cert.pem")
-    ap.add_argument("--key", default="certs/key.pem")
     args = ap.parse_args()
 
     VOICES.mkdir(exist_ok=True)
@@ -276,24 +256,16 @@ def main() -> int:
             print(f"!! 缺 {tool}", file=sys.stderr)
 
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    scheme = "http"
-    if args.https:
-        cert, key = Path(args.cert), Path(args.key)
-        ensure_cert(cert, key)
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(str(cert), str(key))
-        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
-        scheme = "https"
-
-    print(f"录音服务已启动：{scheme}://127.0.0.1:{args.port}")
+    print(f"录音服务已启动：http://127.0.0.1:{args.port}")
     if args.host == "0.0.0.0":
-        print(f"  手机/平板（同一局域网）：{scheme}://{lan_ip()}:{args.port}")
-        if not args.https:
-            print("  ⚠ 手机走 http 会被浏览器拒绝麦克风，加 --https")
-        else:
-            print("  ⚠ 自签证书首次会报不安全提示，点「高级 → 继续访问」即可")
+        print(f"  局域网直连：http://{lan_ip()}:{args.port}"
+              f"  （浏览器会拒绝麦克风，只能浏览/上传文件）")
+    print("  另一台机器要录音，用 SSH 隧道把它变成 localhost：")
+    print(f"    ssh -N -L {args.port}:127.0.0.1:{args.port} "
+          f"{getpass.getuser()}@{lan_ip()}")
+    print(f"    然后在本机浏览器打开 http://localhost:{args.port}")
     if not audio_input_present():
-        print("  ⚠ 本机没有录音设备（只有播放口），请在手机/笔记本上打开上面那个地址")
+        print("  ⚠ 本机没有录音设备（只有播放口），录音请走上面的隧道或上传文件")
     print("  Ctrl-C 停止")
     try:
         srv.serve_forever()
