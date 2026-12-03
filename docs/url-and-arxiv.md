@@ -1,6 +1,7 @@
 # URL 语料与 arXiv 支持：实测结论与实现方案
 
-> 状态：**未实现**。本文是设计与实测记录，供后续落地时照做。
+> 状态：**阶段 1、2 已实现**（`fetch_url.py` / `fetch_video.py`，2026-12 实测通过）；
+> 阶段 3（前端入口）、阶段 4（arXiv 语言感知）未做。
 > 实测环境：`yt-dlp 2026.11.23`、`trafilatura 2.4.0`、`pymupdf 2.2`、`faster-whisper 1.2.1`，
 > 外网直连（无代理变量），B 站 / arXiv / 公众号均可访问。
 
@@ -126,32 +127,54 @@ URL 进来
 - **限流**：同域名并发 ≤1、跨站串行，避免被判爬虫
 - **合规**：只处理用户有权限的材料；arXiv 内部培训讲解要在封面标「标题+作者+arXiv ID」
 
+## 4.2 落地时踩到的新事实（实测）
+
+1. **代理 fake-ip 会让 SSRF 闸门误杀一切**：本机代理 TUN 把 `arxiv.org` 解析成
+   `198.18.6.74`，用 `ipaddress.is_private` 判断 → 所有公网域名被拒。
+   改为显式黑名单（回环/RFC1918/链路本地/CGNAT/保留段），`198.18.0.0/15` 放行 ——
+   它在本机不可路由，连出去仍要经代理，不会多出内网入口。
+2. **`urlopen` 默认自己跟 302**：不关掉的话"每跳重新校验"形同虚设，实测一个 302 指向
+   `169.254.169.254` 会真的去连云元数据（15 秒超时后才失败）。
+   必须用 `build_opener(_StopRedirect)` 并自己循环跳转。
+3. **`head[:2] == b"PK\x03\x04"` 永远为假**（2 字节比 4 字节），导致 docx/pptx 从未被识别过。
+   同类坑：所有 magic bytes 比较都要先截到正确长度。
+4. **滚动式自动字幕要按"前缀包含 + 尾部重叠"去重**，只删完全相同的行会把同一句拼两遍；
+   英文去重后单词之间还要补空格（`attentioninstead`）。
+5. **`raw.part` 会被缓存误命中**（`startswith("raw.")`），半截文件当成有效结果返回。
+
 ## 5. 实现计划
 
 四个阶段各一次提交，每阶段有可验证的验收标准。
 
-### 阶段 1：URL 分流 + 正文抽取（半天，~150 行）
+### 阶段 1：URL 分流 + 正文抽取（已完成）
 
-改动：`ingest.py`（新增 `from_url` 分流）、新文件 `fetch_url.py`（安全闸门+探测+下载+缓存）
+改动：`ingest.py`（`from_url` 改为调 `fetch_url`，解析复用原后缀分派）、新文件 `fetch_url.py`
 
-- [ ] `Content-Type` 分流：pdf/docx/pptx/txt/md/csv/html
-- [ ] gzip/deflate/br 解码 + charset 探测（`charset_normalizer` 或 `Content-Type` 的 charset）
-- [ ] `trafilatura` 抽正文，正文 <200 字回退正则
-- [ ] SSRF 闸门 + 跳转重验 + 2GB/120s 上限
-- [ ] `sha1(URL)` 缓存
+- [x] 类型判定：magic bytes 优先（`%PDF`、`PK\x03\x04` 再查 zip 内部目录判 docx/pptx/xlsx、
+      `RIFF..WAVE`、`ID3`、`fLaC`、`OggS`、`ftyp`），其次 `Content-Type`，最后 URL 后缀
+- [x] gzip/deflate 解码（br 明确报错，未装 brotli）
+- [x] `trafilatura` 抽正文，<200 字回退正则（`ingest.from_html`）
+- [x] 安全闸门：http(s) only、DNS 后查黑名单、**逐跳重校验**、≤5 跳、2GB、120s
+- [x] `workdir/url/<sha1[16]>/raw.<ext>` 缓存，先写 `.part` 再改名
+- [x] 实测：arXiv PDF 39,628 字 / 博客 6,038 字（正则 19,500）/ gzip 420 字节正确解码
+- [x] 攻击面：`127.0.0.1`、`localhost`、`<your-lan-ip>`、`169.254.169.254`、`file://`、`ftp://` 全部拒绝
 
 **验收**：`arxiv.org/abs/1706.03762` → 3,096 字符干净正文；`arxiv.org/pdf/1706.03762v7`
 → 39,609 字符；任一博客页中文占比 >60% 且空行 <20；`http://127.0.0.1:8770/` 被拒。
 
-### 阶段 2：视频站（半天，~120 行）
+### 阶段 2：视频站（已完成）
 
 改动：新文件 `fetch_video.py`（yt-dlp 封装）、`ingest.py` 接入
 
-- [ ] 字幕优先（人工 > 自动），vtt → 纯文本 + 时间轴
-- [ ] 无字幕走 `-f bestaudio` + 现有 `transcribe.py`
-- [ ] 下载/转写进度回调
-- [ ] yt-dlp 错误映射成可读文案
-- [ ] `cookies/` 目录约定（`youtube.txt`），`.gitignore` 忽略
+- [x] 字幕优先（人工 > 自动，语言偏好 zh-Hans>zh>en），VTT → 纯文本
+- [x] 无字幕走 `-f bestaudio` + `--extract-audio` + 现有 `transcribe.py`
+- [x] yt-dlp 错误映射（bot 检测 / 私有视频 / 不存在 / 403 / 不支持的地址）
+- [x] `cookies/<站点>.txt` 约定，`.gitignore` 已忽略 `cookies/`
+- [x] 缓存按 `workdir/url/<sha1>/video/` 分目录（同一天两个视频不会互相覆盖）
+- [x] 实测：B 站 `BV17A411C7Nt`（157s）无字幕 → ASR 99 句 / 1,894 字；
+      `BV1GJ411x7h7` 是纯音乐 MV → ASR 0 句，正确报"没转出任何句子"
+- [ ] 下载/转写进度回调（当前只在开始/结束打日志，百分比未上报）
+- [x] 观察：B 站匿名**拿不到字幕**（搜 12 个样本，`player/v2` 全返回 `subtitles: []`）
 
 **验收**：B 站 `BV1GJ411x7h7` 无字幕 → 走 ASR 出逐字稿；给上 cookies 后 YouTube 能取元数据；
 无 cookies 时报错文案指向 `cookies/youtube.txt`。

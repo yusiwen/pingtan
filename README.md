@@ -257,26 +257,29 @@ cat /tmp/chk/transcript.txt      # 和这页 notes 对一下：糊了/漏字=参
 > **合规**：克隆自己的声音没问题，别克隆同事、讲师或任何第三方录音。公司若明确要求
 > "本人出镜讲解"，合成语音仍属代录——稳妥做法是拿成片当提词器自己录一遍。
 
-## URL 输入（现状：不可用，待实现）
+## URL 输入（命令行可用，网页入口未做）
 
-`ingest.py` 目前对 URL 只有一个 6 行的 `urllib` 抓取 + 正则去标签，实测四类输入三崩：
+`ingest.py` 现在能直接吃 URL：文档直链复用现有解析器，普通网页用 `trafilatura` 抽正文，
+视频站走 `yt-dlp`（人工字幕 > 自动字幕 > 音频走 ASR）。
 
-| 输入 | 实测结果 |
-|---|---|
-| PDF 直链（arxiv） | 1,049,834 字符二进制垃圾，`%PDF-1.5 … stream` 灌进流水线 |
-| YouTube 页 | 330 字符，全是 `About Press Copyright`，零正文（JS 渲染） |
-| B 站页 | 23,056 字节 gzip 未解码 → 乱码（连 `Content-Encoding` 都没处理） |
-| 静态博客 | 19,500 字符 / 8,078 中文 / 1,210 处空行，侧边栏混进来 |
+```bash
+uv run python ingest.py https://arxiv.org/pdf/1706.03762v7 -o source.md   # 39.6k 字
+uv run python ingest.py "https://www.bilibili.com/video/BV17A411C7Nt"      # 无字幕 → ASR 1.9k 字
+uv run python fetch_url.py https://example.com/article -o art.md           # 只抽正文看看
+```
 
-**设计方案、arXiv 专项结论、四阶段实现计划与验收标准：见
-[`docs/url-and-arxiv.md`](docs/url-and-arxiv.md)。**
+安全默认：只放行 http/https，拒绝内网/回环/链路本地地址（含云元数据 `169.254.169.254`），
+**每次 302 都重新校验**；单文件 2GB / 120s 上限。内网站点用白名单：
 
-一句话版：按 `Content-Type` + 域名表分流 —— 文档直链下载后复用现有解析器，视频站走
-`yt-dlp`（人工字幕 > 自动字幕 > 音频走 ASR），普通网页用 `trafilatura` 抽正文，登录墙/SPA
-明确报错不硬爬；`sha1(URL)` 缓存，进度要单独上报。
+```bash
+SLIDECAST_URL_ALLOW=wiki.corp.local,198.51.100.50 uv run python ingest.py http://wiki.corp.local/page
+```
 
-已知外部限制：**B 站匿名字幕多为空**（有 CC/AI 字幕的需登录 cookie）；
-**YouTube 直接 `Sign in to confirm you're not a bot`**，必须给 cookies 才能取任何东西。
+**YouTube 必须先给 cookies**：`Sign in to confirm you're not a bot`，把导出的 cookies.txt 放到
+`cookies/youtube.txt`（已 gitignore）。B 站匿名可用，但字幕通常拿不到 —— 会走音频 ASR。
+
+实测数据、arXiv 专项结论、剩余阶段（网页入口、arXiv 语言感知）见
+[`docs/url-and-arxiv.md`](docs/url-and-arxiv.md)；踩过的坑见 [`docs/pitfalls.md`](docs/pitfalls.md)。
 
 ## 常用参数
 

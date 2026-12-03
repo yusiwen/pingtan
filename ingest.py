@@ -14,7 +14,6 @@ import argparse
 import re
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 MEDIA = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts",
@@ -64,11 +63,31 @@ def from_html(raw: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", txt)
 
 
-def from_url(url: str) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 slidecast"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        charset = r.headers.get_content_charset() or "utf-8"
-        return from_html(r.read().decode(charset, errors="replace"))
+def from_url(url: str, model: str = "small", workdir: Path | None = None) -> str:
+    """URL → 文本。抓取与安全校验在 fetch_url.py，解析复用本模块的后缀分派。"""
+    import fetch_url
+
+    wd = workdir or Path(".")
+    if fetch_url.is_video_site(url):
+        import fetch_video
+
+        return fetch_video.from_video_url(url, model, wd)
+    p = fetch_url.fetch_to_file(url, wd)
+    suf = p.suffix.lower()
+    if suf in {".html", ".htm"}:
+        return fetch_url.html_to_text(fetch_url.read_text_file(p))
+    if suf == ".pdf":
+        return from_pdf(p)
+    if suf == ".docx":
+        return from_docx(p)
+    if suf == ".pptx":
+        return from_pptx(p)
+    if suf in TEXT:
+        return fetch_url.read_text_file(p)
+    if suf in MEDIA:
+        print(f"  [ASR] {p.name}（远程媒体）", file=sys.stderr)
+        return from_media(p, model, wd)
+    raise ValueError(f"不支持的内容类型 {suf or '未知'}（抓到的是 {p.name}）")
 
 
 def from_media(p: Path, model: str, workdir: Path) -> str:
@@ -92,7 +111,7 @@ def from_media(p: Path, model: str, workdir: Path) -> str:
 
 def one(src: str, model: str, workdir: Path) -> str | None:
     if src.startswith(("http://", "https://")):
-        return from_url(src)
+        return from_url(src, model, workdir)
     p = Path(src)
     suf = p.suffix.lower()
     if suf in MEDIA:
