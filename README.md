@@ -402,3 +402,8 @@ invent content.
 - **If your company requires "the presenter on camera", a synthesized video is a stand-in.** The safe
   usage is to use `out.mp4` as a teleprompter and layout reference and record yourself once (10 minutes),
   or deliver the synthesized version having actually reviewed the content.
+
+## License
+
+Apache-2.0 — see [LICENSE](LICENSE). Third-party dependencies keep their own terms, and so does anything
+you generate: `voices/` and `jobs/` are yours (and gitignored), and only a voice you own may be cloned.

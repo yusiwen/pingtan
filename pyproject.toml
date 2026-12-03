@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "把语料变成带口播和字幕的 PPT 视频：全本地、免费、无 API key"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "Apache-2.0"
 
 # 直接依赖。下限 = 本机验证过的版本；具体版本由 uv.lock 固定。
 dependencies = [
