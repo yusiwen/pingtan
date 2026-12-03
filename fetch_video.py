@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""视频站 → 文本：字幕优先（人工 > 自动），没字幕才下音频走 ASR。
+"""Video sites -> text: subtitles first (manual > auto), falling back to audio download + ASR.
 
     python fetch_video.py https://www.bilibili.com/video/BV1xxx -o /tmp/v.md
 
-YouTube 需要 cookies：把导出的 cookies.txt 放到 `cookies/youtube.txt`（已 ignore）。
-没有 cookies 时 yt-dlp 会报 `Sign in to confirm you're not a bot`，这里翻译成可读提示。
+YouTube needs cookies: drop the exported cookies.txt into `cookies/youtube.txt` (gitignored).
+Without cookies yt-dlp reports `Sign in to confirm you're not a bot`; we translate that into a readable hint.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ PREFER_LANGS = ("zh-Hans", "zh-CN", "zh", "zh-Hant", "en", "en-US", "en-GB")
 
 
 class VideoError(RuntimeError):
-    """message 直接给用户看。"""
+    """The message is shown to users."""
 
 
 def _ytdlp() -> str:
@@ -73,7 +73,7 @@ def _run(url: str, extra: list[str], workdir: Path) -> subprocess.CompletedProce
 
 
 def probe(url: str, workdir: Path) -> dict:
-    """元数据：标题、时长、可用字幕语言。"""
+    """Metadata: title, duration, available subtitle languages."""
     r = _run(url, ["-J", "--skip-download"], workdir)
     try:
         return json.loads(r.stdout)
@@ -82,7 +82,7 @@ def probe(url: str, workdir: Path) -> dict:
 
 
 def _pick_lang(meta: dict) -> tuple[str, bool] | None:
-    """返回 (语言代码, 是否自动字幕)；人工字幕优先。"""
+    """Return (language code, is_auto); manual subtitles win."""
     for key, auto in (("subtitles", False), ("automatic_captions", True)):
         avail = meta.get(key) or {}
         if not avail:
@@ -100,7 +100,7 @@ TAG = re.compile(r"<[^>]+>")
 
 
 def _overlap(prev: str, new: str, floor: int = 4) -> int:
-    """prev 的后缀与 new 的前缀最长重合长度（滚动字幕靠它去重）。"""
+    """Longest suffix-of-prev / prefix-of-new overlap (rolling captions dedupe on this)."""
     for n in range(min(len(prev), len(new), 80), floor - 1, -1):
         if prev.endswith(new[:n]):
             return n
@@ -108,10 +108,11 @@ def _overlap(prev: str, new: str, floor: int = 4) -> int:
 
 
 def vtt_to_text(vtt: str) -> str:
-    """VTT → 纯文本。
+    """VTT -> plain text.
 
-    自动字幕是**滚动式**的：同一句会以"逐字增长"和"整体上屏"两种形态重复多遍，
-    所以不能只去完全相同的行，要处理前缀包含与尾部重叠。
+    Auto captions are **rolling**: the same sentence appears repeatedly, once growing word by word
+    and once as a whole line, so dropping identical lines is not enough: handle prefix containment
+    and suffix overlap too.
     """
     lines: list[str] = []
     for raw in vtt.splitlines():
@@ -136,7 +137,7 @@ def vtt_to_text(vtt: str) -> str:
                 lines[-1] = prev + rest
                 continue
         lines.append(line)
-    # 拼段落：凑到句末标点或 200 字左右断开
+    # join into paragraphs: break at sentence-final punctuation or around 200 chars
     out: list[str] = []
     for line in lines:
         if out and len(out[-1]) < 200 and not re.search(r"[。！？.!?]$", out[-1]):
@@ -167,7 +168,7 @@ def fetch_subs(url: str, workdir: Path, meta: dict | None = None) -> str | None:
 
 
 def fetch_audio(url: str, workdir: Path) -> Path:
-    """下最佳音频流（不转码，交给 ffmpeg/whisper 处理）。"""
+    """Fetch the best audio stream (no re-encode; ffmpeg/whisper handle it)."""
     outdir = workdir / "media"
     outdir.mkdir(parents=True, exist_ok=True)
     print("  [音频] 无字幕，下载音频走 ASR…", file=sys.stderr)
@@ -181,7 +182,7 @@ def fetch_audio(url: str, workdir: Path) -> Path:
 
 
 def from_video_url(url: str, model: str, workdir: Path) -> str:
-    # 按 URL 分目录，否则同一天里放两个视频会互相覆盖 media/subs
+    # one directory per URL, otherwise two videos in the same run overwrite each other's media/subs
     import hashlib
 
     key = hashlib.sha1(url.encode()).hexdigest()[:16]

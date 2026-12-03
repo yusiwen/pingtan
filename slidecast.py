@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""slidecast —— 材料/视频 → PPT → 带口播的演讲视频。
+"""slidecast — materials/video -> PPT -> narrated presentation video.
 
-    slidecast.py run 材料目录/ 录屏.mp4          # 一条命令从素材到 out.mp4
-    slidecast.py ingest 材料/ -d days/2026-12-03 # 只抽取文本
+    slidecast.py run materials/ rec.mp4          # one command from source material to out.mp4
+    slidecast.py ingest materials/ -d days/2026-12-03  # extract text only
     slidecast.py author -d days/2026-12-03 --minutes 5
     slidecast.py build  -d days/2026-12-03 --voice zh-CN-YunxiNeural
-    slidecast.py asr 录屏.mp4 --model small      # 只要文字稿
-    slidecast.py doctor                          # 环境自检
+    slidecast.py asr rec.mp4 --model small       # transcript only
+    slidecast.py doctor                          # environment self-check
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def need_slidecast(dep: str, why: str):
         fail(f"缺依赖 {dep}（{why}）：先 uv sync；确认 pyproject.toml 里声明了对应包")
 
 
-# ---------------------------------------------------------------- 子命令
+# ---------------------------------------------------------------- subcommands
 def cmd_ingest(a) -> int:
     day = resolve_day(a.day)
     day.mkdir(parents=True, exist_ok=True)
@@ -71,7 +71,7 @@ def cmd_author(a) -> int:
 
 
 def voice_cmd(a, pptx: Path, day: Path) -> list[str]:
-    """把 --engine/--ref/--tts-url 这些音色参数拼成 make_voice.py 的命令。"""
+    """Turn --engine/--ref/--tts-url voice options into a make_voice.py command line."""
     cmd = [PY, str(HERE / "make_voice.py"), str(pptx), "--voice", a.voice,
            f"--rate={a.rate}", "--outdir", str(day / "build")]
     if getattr(a, "engine", "edge") != "edge":

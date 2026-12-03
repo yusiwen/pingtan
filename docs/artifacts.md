@@ -1,89 +1,92 @@
-# 工作区布局与产物
+# Workspace layout and artifacts
 
-三条独立的工作区，别混：`days/` 给命令行，`jobs/` 给网页服务，`voices/` 是共用的声音素材。
+Three separate workspaces, do not mix them: `days/` for the CLI, `jobs/` for the web service,
+`voices/` for shared voice assets.
 
-## days/ —— 命令行工作区，一天一集
+## days/ — CLI workspace, one episode per day
 
-默认目录 `days/<今天>`（`slidecast.py:resolve_day()`），`-d` 可覆盖；相对路径按仓库根解析。
+Default directory `days/<today>` (`slidecast.py:resolve_day()`), overridable with `-d`; relative paths
+resolve against the repository root.
 
 ```
 days/2026-12-03/
-  materials/          # 你丢进来的原始材料（pdf/docx/pptx/md/txt/视频/音频）
-  source.md           # ingest.py 产出：统一纯文本，视频语料带 [mm:ss] 前缀
-  material.txt        # extract.py 兼容入口的旧名（与 source.md 等价）
-  deck.json           # author.py 产出：页结构 + 每页 notes（notes 就是口播，唯一来源）
-  deck.json.prompt.md # --mode llm 时给模型的完整 prompt，排查用
-  deck.pptx           # make_deck.py 产出：可手工改，改完直接 build
+  materials/          # raw material you drop in (pdf/docx/pptx/md/txt/video/audio)
+  source.md           # ingest.py output: normalized plain text, video corpora carry [mm:ss] prefixes
+  material.txt        # legacy name of the extract.py entry point (equivalent to source.md)
+  deck.json           # author.py output: page structure + per-page notes (notes ARE the narration, sole source)
+  deck.json.prompt.md # full prompt handed to the model under --mode llm, for debugging
+  deck.pptx           # make_deck.py output: editable by hand, just rebuild afterwards
   build/
-    audio/slide-NN.mp3   # make_voice.py：每页一段语音
-    timing.json          # make_voice.py：每页时长（累计秒数），决定帧停留
-    subs.srt             # make_voice.py：字幕（按字数分配时间轴）
-    asr/                 # transcribe.py 的中间产物
-    pdf/                 # make_video.py：soffice 转出的 deck.pdf
-    png/                 # make_video.py：pdftoppm -r 144 转出的 1920×1080 每页图
-    video/               # make_video.py：每页分段 mp4 + concat.txt
-  frames/              # make_video.py：抽帧检查用的 png
-  out.mp4              # 成片（1920×1080 h264 + aac）
+    audio/slide-NN.mp3   # make_voice.py: one audio file per slide
+    timing.json          # make_voice.py: per-slide duration (cumulative seconds), drives frame hold time
+    subs.srt             # make_voice.py: subtitles (timeline apportioned by character count)
+    asr/                 # transcribe.py intermediates
+    pdf/                 # make_video.py: deck.pdf produced by soffice
+    png/                 # make_video.py: 1920x1080 per-slide images from pdftoppm -r 144
+    video/               # make_video.py: per-slide mp4 segments + concat.txt
+  frames/              # make_video.py: png frames for spot checks
+  out.mp4              # finished video (1920x1080 h264 + aac)
 ```
 
-写入者/读取者：
+Writer/reader map:
 
-| 产物 | 写 | 读 |
+| Artifact | Written by | Read by |
 |---|---|---|
 | `source.md` | `ingest.py` | `author.py` |
-| `deck.json` | `author.py`（或人肉改） | `make_deck.py` |
+| `deck.json` | `author.py` (or by hand) | `make_deck.py` |
 | `deck.pptx` | `make_deck.py` | `make_voice.py` / `make_video.py` |
-| `build/audio/*.mp3`、`timing.json`、`subs.srt` | `make_voice.py` | `make_video.py` |
-| `build/pdf`、`build/png`、`build/video`、`frames/` | `make_video.py` | 自己 |
-| `out.mp4` | `make_video.py` | 人 |
+| `build/audio/*.mp3`, `timing.json`, `subs.srt` | `make_voice.py` | `make_video.py` |
+| `build/pdf`, `build/png`, `build/video`, `frames/` | `make_video.py` | itself |
+| `out.mp4` | `make_video.py` | humans |
 
-`days/demo/` 是唯一入库的样例，只有两个文件：`deck.json`、`text-课程文案.md`。
+`days/demo/` is the only sample under version control, with exactly two files: `deck.json` and
+`text-课程文案.md`.
 
-## jobs/ —— 网页服务工作区，一任务一目录
+## jobs/ — web service workspace, one directory per job
 
 ```
-jobs/<12位十六进制>/
-  meta.json           # 状态/进度/配置/结果，服务重启靠它恢复
-  uploads/<原文件名>   # 你上传的原始字节（流式落盘，最大 2GB）
-  day/                # 结构与 days/<日期> 完全一致，由 slidecast.py run -d 写入
+jobs/<12 hex chars>/
+  meta.json           # status/progress/config/result; restart recovery reads this
+  uploads/<original name>   # the raw bytes you uploaded (streamed to disk, 2GB max)
+  day/                # identical in structure to days/<date>, written by slidecast.py run -d
 ```
 
-任务目录由 `studio_server.py` 管理：上传时创建，`DELETE /api/jobs/<id>` 整目录删除。
-`jobs/` 整体不入库（`.gitignore`）。
+Job directories are managed by `studio_server.py`: created on upload, deleted wholesale by
+`DELETE /api/jobs/<id>`. All of `jobs/` is gitignored.
 
-## voices/ —— 声音素材（命令行与网页共用）
+## voices/ — voice assets (shared by CLI and web)
 
 ```
 voices/
-  ref.txt              # 朗读稿（158 字），录音时照着念
-  朗读稿.md             # 同上的人读版本（含分行提示）
-  me.wav               # 归一化后的整段录音（24k 单声道 pcm16）
-  takes/take-<ts>.<ext># 每次上传的原始录音
-  refs/clipNN.wav|.txt # 切出的 8–12 秒克隆参考片段 + 逐字文本
-  samples/             # /api/preview 的合成试听（按 sha1 缓存）
-  CHOICE.json          # 验收结果：{"ref": ..., "ref_text": ..., "accepted_at": ...}
+  ref.txt              # reading script (158 characters) to read while recording
+  朗读稿.md             # same text in a human-friendly layout (with line breaks)
+  me.wav               # normalized full recording (24k mono pcm16)
+  takes/take-<ts>.<ext># every raw recording uploaded
+  refs/clipNN.wav|.txt # cut 8-12s clone references + their verbatim text
+  samples/             # synthesized auditions from /api/preview (cached by sha1)
+  CHOICE.json          # acceptance result: {"ref": ..., "ref_text": ..., "accepted_at": ...}
 ```
 
-`--ref` / `--ref-text-file` 就是从 `CHOICE.json` 抄出来的那一对。
+`--ref` / `--ref-text-file` are exactly the pair copied out of `CHOICE.json`.
 
-### 参考音频硬门槛（`voice_sample.py` 逐项检查）
+### Hard requirements for reference audio (`voice_sample.py` checks each)
 
-| 项 | 要求 | 不达标的后果 |
+| Item | Requirement | Consequence when missed |
 |---|---|---|
-| 原始录音时长 | 25–35 秒 | 太短切不出片段；太长模型判错语速 |
-| 切片后 | 8–12 秒 | 超过 12 秒 → 输出 17 字/秒的糊语 |
-| SNR | > 18 dB | 底噪被克隆进合成音 |
-| 真峰值 | < −1 dBTP | 削波不可修复 |
-| 响度 | −20 LUFS | 忽大忽小 |
-| 文本 | 与音频**逐字一致** | 文本对不上 → 音色漂移 |
+| Original recording | 25–35 seconds | too short to cut clips; too long makes the model misjudge the rate |
+| After cutting | 8–12 seconds | over 12s produces garbled output at 17 characters/second |
+| SNR | > 18 dB | the noise floor gets cloned into the synthesized voice |
+| True peak | < −1 dBTP | clipping is not repairable |
+| Loudness | −20 LUFS | output level drifts |
+| Text | **verbatim match** with the audio | mismatch makes the voice drift |
 
-## .gitignore 的红线（不得放宽）
+## .gitignore red lines (never relax these)
 
 ```
-/days/**             # 除 days/demo 的两个文件
+/days/**             # except the two files in days/demo
 /jobs/
 voices/*.wav|mp3|m4a|amr|flac
 voices/takes/ refs/ samples/ CHOICE.json me.wav me-original.*
-days/*/materials/    # 可能是公司内部资料
-cookies/             # 若后续做 URL 抓取
+days/*/materials/    # may be internal company material
+cookies/             # used by URL fetching
 ```

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""TTS 引擎适配层：同一个接口，三种音色来源。
+"""TTS adapter layer: one interface, three voice sources.
 
-  edge        微软 edge-tts 的预置音色（默认，免费、无需模型）
-  f5          本地 F5-TTS 零样本声音克隆（用自己的参考音频，跑在 .venv-tts 里）
-  http        远程克隆服务，兼容 GPT-SoVITS 的 api_v2 协议（/tts?text=&ref_audio_path=&prompt_text=）
+  edge        Microsoft edge-tts built-in voices (default, free, no model)
+  f5          local F5-TTS zero-shot cloning (your own reference audio, runs in .venv-tts)
+  http        remote cloning service speaking GPT-SoVITS api_v2 (/tts?text=&ref_audio_path=&prompt_text=)
 
-用法（一般由 make_voice.py 调用）：
+Usage (normally called by make_voice.py):
     from tts import synthesize
-    synthesize("文本", Path("out.wav"), engine="f5",
+    synthesize("text", Path("out.wav"), engine="f5",
                ref_audio="voices/me.wav", ref_text="...")
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 F5_VENV = HERE / ".venv-tts"
 F5_PY = F5_VENV / "bin" / "python"
 
-# 这些引擎产出 wav，edge 产出 mp3 —— 由调用方决定后缀
+# these engines produce wav, edge produces mp3 — the caller decides the suffix
 EXT = {"edge": ".mp3", "f5": ".wav", "http": ".wav"}
 
 
@@ -54,7 +54,7 @@ def _edge(text: str, dest: Path, voice: str, rate: str, volume: str) -> None:
     asyncio.run(go())
 
 
-# ---------------------------------------------------------------- f5（本地克隆）
+# ---------------------------------------------------------------- f5 (local cloning)
 def f5_available() -> tuple[bool, str]:
     if not F5_PY.exists():
         return False, f"没装引擎环境：{F5_VENV}（uv venv .venv-tts --python 3.11 && uv pip install --python .venv-tts/bin/python f5-tts）"
@@ -72,7 +72,7 @@ def _f5(text: str, dest: Path, ref_audio: Path, ref_text: str, model: str,
     if not ref_text:
         raise RuntimeError("f5 需要参考文本（ref.txt），否则克隆会跑偏")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    # 清掉上一轮同名产物，F5 遇到已存在的文件会自己编号
+    # clear same-named leftovers; F5 renames its own output when the target exists
     for old in dest.parent.glob("slide*"):
         if old.suffix in {".wav", ".mp3"}:
             pass
@@ -95,10 +95,10 @@ def _f5(text: str, dest: Path, ref_audio: Path, ref_text: str, model: str,
         shutil.move(str(produced), str(dest))
 
 
-# ---------------------------------------------------------------- http（远程克隆）
+# ---------------------------------------------------------------- http (remote cloning)
 def _http(text: str, dest: Path, url: str, ref_audio: Path, ref_text: str,
           speed: float = 1.0) -> None:
-    """兼容 GPT-SoVITS api_v2：GET {url}/tts?text=&text_lang=zh
+    """Compatible with GPT-SoVITS api_v2: GET {url}/tts?text=&text_lang=zh
     &ref_audio_path=&prompt_text=&prompt_lang=zh&media_type=wav"""
     qs = urllib.parse.urlencode({
         "text": text, "text_lang": "zh",
@@ -116,7 +116,7 @@ def _http(text: str, dest: Path, url: str, ref_audio: Path, ref_text: str,
     dest.write_bytes(data)
 
 
-# ---------------------------------------------------------------- 统一入口
+# ---------------------------------------------------------------- unified entry point
 def synthesize(text: str, dest: Path, *, engine: str = "edge", voice: str = "",
                rate: str = "-4%", volume: str = "+0%", ref_audio: str | Path | None = None,
                ref_text: str | None = None, url: str | None = None,
@@ -148,7 +148,7 @@ def describe(engine: str) -> str:
 
 
 if __name__ == "__main__":
-    # 冒烟测试：python tts.py "文本" out.wav --engine f5 --ref ... --ref-text ...
+    # smoke test: python tts.py "text" out.wav --engine f5 --ref ... --ref-text ...
     import argparse
 
     ap = argparse.ArgumentParser()

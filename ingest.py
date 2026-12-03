@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""任意材料 -> 一份统一的 source.md（后面 author.py 只吃这一种格式）。
+"""Any material -> one normalized source.md (author.py only reads this format).
 
-    python ingest.py 材料目录/            # pdf/docx/pptx/md/txt/html
-    python ingest.py 录屏.mp4             # 视频/音频 → ASR 文字稿
-    python ingest.py 材料/ 录屏.mp4       # 混合也行
+    python ingest.py materials/            # pdf/docx/pptx/md/txt/html
+    python ingest.py recording.mp4         # video/audio -> ASR transcript
+    python ingest.py materials/ rec.mp4    # mixing is fine
     python ingest.py https://... --out source.md
 
-    -o/--out 指定输出（默认 source.md）
+    -o/--out output path (default: source.md)
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def from_html(raw: str) -> str:
 
 
 def from_url(url: str, model: str = "small", workdir: Path | None = None) -> str:
-    """URL → 文本。抓取与安全校验在 fetch_url.py，解析复用本模块的后缀分派。"""
+    """URL -> text. Fetching and safety checks live in fetch_url.py; parsing reuses this module's suffix dispatch."""
     import fetch_url
 
     wd = workdir or Path(".")
@@ -91,7 +91,7 @@ def from_url(url: str, model: str = "small", workdir: Path | None = None) -> str
 
 
 def from_media(p: Path, model: str, workdir: Path) -> str:
-    """视频/音频 → ASR 稿。保留时间轴，方便回溯原片位置。"""
+    """Video/audio -> ASR transcript, keeping the timeline so you can trace back to the source."""
     out = workdir / "asr"
     out.mkdir(parents=True, exist_ok=True)
     r = subprocess.run(
@@ -100,7 +100,7 @@ def from_media(p: Path, model: str, workdir: Path) -> str:
         stdout=sys.stdout, stderr=subprocess.PIPE, text=True,
     )
     if r.returncode != 0:
-        # 把 transcribe.py 的 "!! 原因" 带上去，别只留一个文件名
+        # surface transcribe.py's "!! reason" instead of reporting only the file name
         tail = [ln.strip() for ln in (r.stderr or "").splitlines() if ln.strip()]
         why = next((ln.lstrip("! ").strip() for ln in reversed(tail)
                     if ln.startswith("!!")), "")

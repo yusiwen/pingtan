@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""slides + narration -> 1080p mp4 (PPT 全屏 + 口播 + 可选烧录字幕/人像小窗).
+"""slides + narration -> 1080p mp4 (full-screen PPT + narration + optional burned-in subs/persona inset).
 
-依赖: soffice, pdftoppm, ffmpeg。输入 make_deck.py 的 pptx 与 make_voice.py 的 build/。
+Requires: soffice, pdftoppm, ffmpeg. Inputs come from make_deck.py (pptx) and make_voice.py (build/).
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def finish(raw: Path, subs: Path | None, pip: Path | None, dest: Path, work: Pat
     args = ["ffmpeg", "-y", "-i", raw.name]
     filt = []
     if subs and subs.exists() and subs.stat().st_size > 10:
-        # ffmpeg 在 work/ 下运行，字幕要先拷进来才能用相对路径（避免 filter 里转义绝对路径）
+        # ffmpeg runs inside work/, so copy the subtitle file in to keep the path relative (no escaping in the filter)
         shutil.copy(subs, work / "subs.srt")
         filt.append(
             f"subtitles={subs.name}:force_style="

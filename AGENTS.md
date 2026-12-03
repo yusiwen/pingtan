@@ -1,89 +1,114 @@
 # AGENTS.md
 
-本文件只写**规则**。事实、数据、设计、历史结论都在 `docs/` 与 `README.md` 里 —— 需要时按下表去查。
-不要把事实抄回这里：一条解释"为什么"的实测表在这里会随代码过期，而规则不会。
+This file contains **rules only**. Facts, numbers, designs and historical findings live in `docs/` and
+`README.md` — use the table below to find them. Do not copy facts back into this file: a measured table
+explaining "why" goes stale with the code, a rule does not.
 
-## 去哪里查什么
+## Where to look
 
-| 你想知道 | 去查 |
+| You want to know | Go to |
 |---|---|
-| 能干什么、完整跑法、有哪些开关、时长怎么控 | `README.md` §流程 §两个关键开关 §常用参数 §时长怎么控 |
-| 安装、系统依赖（soffice/poppler/ffmpeg/中文字体） | `README.md` §安装 |
-| 目录布局、每个产物谁写谁读、参考音频的硬门槛 | `docs/artifacts.md` |
-| 网页服务的路由、任务状态机、并发与重启恢复、`meta.json` 字段 | `docs/studio-api.md` |
-| URL 语料 / arXiv 支持的现状、实测数据、四阶段计划与验收标准 | `docs/url-and-arxiv.md` |
-| 踩过的坑（参数 / ffmpeg / pptx / ASR / HTTP / jsdom） | `docs/pitfalls.md` |
-| `deck.json` 结构、每页字段 | `README.md` §deck.json 结构 |
-| 依赖与锁定版本 | `pyproject.toml`、`uv.lock` |
-| 对外交付的诚信边界 | `README.md` §风险提示 + 本文件「红线」 |
+| What it does, full invocation, available flags, how to control length | `README.md` §Pipeline §The two switches that matter §Common flags §Controlling length |
+| Install, system dependencies (soffice/poppler/ffmpeg/CJK fonts) | `README.md` §Install |
+| Directory layout, which artifact is written/read by whom, hard requirements for reference audio | `docs/artifacts.md` |
+| Web service routes, job state machine, concurrency and restart recovery, `meta.json` fields | `docs/studio-api.md` |
+| URL corpus / arXiv support status, measured data, four-phase plan and acceptance criteria | `docs/url-and-arxiv.md` |
+| Pitfalls already hit (flags / ffmpeg / pptx / ASR / HTTP / jsdom) | `docs/pitfalls.md` |
+| `deck.json` structure and per-slide fields | `README.md` §deck.json structure |
+| Dependencies and pinned versions | `pyproject.toml`, `uv.lock` |
+| Honesty boundaries for delivery to others | `README.md` §Risk notes + this file's "Red lines" |
 
-代码即事实：行为有疑问直接读 `ingest.py` / `author.py` / `make_deck.py` / `make_voice.py` /
-`make_video.py` / `studio_server.py` / `voice_api.py`，不要靠推断。
+The code is the truth: when behaviour is in question read `ingest.py` / `author.py` / `make_deck.py` /
+`make_voice.py` / `make_video.py` / `studio_server.py` / `voice_api.py` instead of guessing.
 
-## 环境
+## Environment
 
-- 依赖一律用 uv：`uv sync` 装、`uv run python ...` 跑、`uv add <pkg>` 加。不要 `pip install` 到
-  `.venv`，不要新写 `requirements.txt`（清单的唯一来源是 `pyproject.toml` + `uv.lock`）。
-- 主环境固定 Python 3.12，不要改。`f5-tts` 需要 3.11 + CUDA，只能待在自己的 `.venv-tts`，
-  不并入主依赖 —— 并进来会让主环境装不上。
-- 临时文件与测试产物写 `$TMPDIR`（scratch），不要落到仓库里，也不要依赖 `/tmp` 长期存在。
+- Use uv for all dependencies: `uv sync` to install, `uv run python ...` to run, `uv add <pkg>` to add.
+  Never `pip install` into `.venv` and never write a `requirements.txt` (the single source of truth is
+  `pyproject.toml` + `uv.lock`).
+- The main environment is pinned to Python 3.12; do not change it. `f5-tts` needs 3.11 + CUDA and must
+  stay in its own `.venv-tts` — merging it into the main dependencies makes the main environment uninstallable.
+- Write temporary files and test artifacts to `$TMPDIR` (scratch), not into the repo, and do not assume
+  `/tmp` survives.
 
-## 改代码
+## Writing code
 
-- 改之前先读那个模块，并复用其中的函数。不要重写 `make_video.py` 的 ffmpeg 图，也不要另起一套
-  抽文本逻辑 —— 这套图里有大量"参数必须一致"的约束，重写几乎必然引入音画不同步。
-- 口播文本只有一个来源：`deck.json` 的 `notes`。不要引入旁路旁白文件，否则改稿会两边分叉。
-- 新增模块才建新文件，并在 `README.md` §流程 的模块表补一行；否则一律加进现有模块。
-- 前端（`web/*.html`）保持零构建：纯静态 HTML/CSS/JS，不引 CDN、不引包管理器。
-- 服务端处理请求时，body **只读一次**（`/api/upload` 走流式，不进内存）——读第二次会挂在等新字节上。
+- Read the module before changing it and reuse its functions. Do not rewrite `make_video.py`'s ffmpeg
+  graph and do not start a second text-extraction path — that graph carries many "these parameters must
+  match" constraints and a rewrite almost certainly desynchronizes audio and video.
+- Narration text has exactly one source: `notes` in `deck.json`. Never introduce a side-channel narration
+  file; edits would diverge.
+- Only a genuinely new module gets a new file, and it gets a row in `README.md` §Pipeline; everything else
+  goes into an existing module.
+- Keep the frontend (`web/*.html`) build-free: plain static HTML/CSS/JS, no CDN, no package manager.
+- When the server handles a request, read the body **once** (`/api/upload` streams to disk, never into
+  memory) — a second read waits for bytes that never arrive and hangs the connection.
 
-## 验证门槛
+## Verification gate
 
-按改动面选，但**每次至少过前两项**：
+Pick by blast radius, but **the first two always run**:
 
-1. 语法：`uv run python -c "import ast;ast.parse(open('<文件>').read())"`
-2. 自检：`uv run python slidecast.py doctor`
-3. 碰流水线：端到端跑一次
-   `uv run python slidecast.py run days/demo/text-课程文案.md -d <临时目录> --minutes 1 --mode script`，
-   再用 `ffprobe` 核对时长与分辨率
-4. 碰服务：先 `ss -ltn | grep <port>` 确认端口占用，再用 `curl` 覆盖改动涉及的路由，**包括 400/404 分支**
-5. 碰前端：用 jsdom 加载 `web/*.html` 断言 DOM，或做自包含快照
+1. Syntax: `uv run python -c "import ast;ast.parse(open('<file>').read())"`
+2. Self-check: `uv run python slidecast.py doctor`
+3. Touching the pipeline: run end to end
+   `uv run python slidecast.py run days/demo/text-课程文案.md -d <tmpdir> --minutes 1 --mode script`,
+   then check duration and resolution with `ffprobe`
+4. Touching the service: `ss -ltn | grep <port>` first, then cover the changed routes with `curl`,
+   **including the 400/404 branches**
+5. Touching the frontend: load `web/*.html` in jsdom and assert the DOM, or produce a self-contained snapshot
 
-跑不了或没跑，就在交付时明说"这项没验证"。含糊过去比不跑更糟。
+If a check cannot be run or was not run, say "this was not verified" in the handoff. Vagueness is worse
+than skipping.
 
-## 红线
+## Red lines
 
-- **合成不等于实录**：任何交付都要说明音频是 TTS 合成、视频是拼接的，不能暗示是本人录制。
-  公司若要求"本人出镜讲解"，要说清合成语音属代录，稳妥做法是拿成片当提词器自己录一遍。
-- **只克隆用户自己的声音**。不接受克隆同事、讲师或第三方录音的请求。
-- **隐私目录不进 git**：`voices/` 下的录音与克隆产物、`days/*/materials/`、`jobs/` 一律不入库。
-  提交前必须看 `git status`，看到这些路径就停下。
-- **默认监听 `127.0.0.1`，不带令牌**；要绑 `0.0.0.0` 必须同时给令牌（`--token` 或
-  `SLIDECAST_TOKEN`，`main()` 里自动生成），且非回环来源一律校验 —— 不加令牌就对外监听等于
-  把 `voices/` 里的录音和任意上传/渲染接口交给整段网络。
-- 绑 `0.0.0.0` 也**不要挂公网**：没有用户体系，令牌是唯一凭据。远程日常访问仍优先 SSH 隧道
-  （源地址 127.0.0.1，免令牌）；不要加 HTTPS，浏览器只把 `localhost` 当安全上下文，证书解决不了
-  `getUserMedia` 被拒的问题。
-- 所有出站抓取都走 `fetch_url.fetch_to_file()`，不要在任何地方直接 `urllib.request.urlopen`：
-  它会自动跟随 302，绕过逐跳的 SSRF 校验（一个 302 就能打到 `169.254.169.254`）。
-- 只处理用户有权限的材料；论文类语料要在封面标注出处（标题 / 作者 / arXiv ID）。
+- **Synthesized is not recorded**: every delivery must state that the audio is TTS and the video is
+  assembled, never implying the person recorded it. If a company demands "the presenter on camera",
+  say plainly that synthetic voice is a stand-in; the safe route is to use the result as a teleprompter
+  and record yourself.
+- **Only clone the user's own voice.** Refuse requests to clone colleagues, lecturers or any third-party
+  recording.
+- **Privacy directories never enter git**: recordings and clone artifacts under `voices/`,
+  `days/*/materials/`, and `jobs/` are all excluded. Check `git status` before committing; stop if those
+  paths appear.
+- **Listen on `127.0.0.1` without a token by default**; binding `0.0.0.0` requires a token (`--token` or
+  `SLIDECAST_TOKEN`, auto-generated in `main()`) with every non-loopback source validated — listening
+  publicly without one hands the recordings in `voices/` plus arbitrary upload/render endpoints to the
+  whole network segment.
+- Binding `0.0.0.0` still means **do not expose it to the public internet**: there is no user system, the
+  token is the only credential. Prefer an SSH tunnel for day-to-day remote access (source address
+  127.0.0.1, token-free); do not add HTTPS — browsers only treat `localhost` as a secure context and a
+  certificate does not fix `getUserMedia` being refused.
+- Every outbound fetch goes through `fetch_url.fetch_to_file()`; never call `urllib.request.urlopen`
+  directly — it follows 302 on its own and bypasses the per-hop SSRF checks (one redirect reaches
+  `169.254.169.254`).
+- Only process material the user is allowed to use; paper-derived corpora must credit the source
+  (title / authors / arXiv ID) on the cover.
 
-## 服务与进程
+## Services and processes
 
-- 杀服务用 `kill <pid>`。不要 `pkill -f "<script>.py --port N"` —— 它会匹配到执行它的那条 shell 自己。
-- 起服务前先 `ss -ltn | grep <port>` 确认旧实例已退出；改完代码必须重启再验证，
-  不能只凭"新实例已启动"的日志。
-- 需要长期运行的服务用持久化后台进程启动，不要放在会话里让它随会话被清理。
+- Kill a service with `kill <pid>`. Do not use `pkill -f "<script>.py --port N"` — it matches the shell
+  running the command itself.
+- `ss -ltn | grep <port>` before starting to confirm the old instance is gone; after changing code you
+  must restart before verifying, and "the new instance started" in a log is not verification.
+- Start long-running services as persistent background processes, not inside a session that will clean
+  them up.
 
-## 提交
+## Commits
 
-- 提交信息用中文，说清**改了什么、为什么**；一次提交一件事。
-- 不留调试残留：临时脚本、测试 job、测试用 `days/<名字>` 要么删掉，要么确认已在 `.gitignore` 里。
-- 不提交密钥、cookies、token；不 force push。
+- Commit messages are **English**, stating what changed and why; one commit, one concern.
+- No debug leftovers: temporary scripts, test jobs and throwaway `days/<name>` directories are either
+  deleted or confirmed to be gitignored.
+- Never commit secrets, cookies or tokens; never force push.
 
-## 文档维护
+## Documentation upkeep
 
-- 新的事实 / 实测数据 → 写进 `docs/` 对应文档，并注明适用条件（版本、环境）。
-- 新的"必须这样做 / 不能那样做" → 写进本文件，一条一句、可被 diff 违反，并带一句理由。
-- 同一事实只允许存在一处：已有就链接到它的章节，不要复制。本文件超过 ~120 行就该拆 ——
-  把成段事实挪进 `docs/`，只留规则与指针。
+- New facts / measured data go into the matching `docs/` file with the conditions they were measured
+  under (version, environment).
+- New "must do / must not do" rules go into this file, one rule per line, falsifiable by a diff, each
+  with a short reason.
+- **Docs, this file, code comments and docstrings are written in English.** User-facing text stays
+  Chinese: CLI output, error messages, web UI copy, `notes`/narration, prompts and anything a reader of
+  the produced video sees. Mixed-language docs are an invitation to translate the same fact twice.
+- A fact may exist in exactly one place: link to that section instead of copying it. This file should
+  split past ~120 lines — move paragraph-sized facts into `docs/` and keep only rules and pointers.

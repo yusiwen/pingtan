@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""兼容入口：已并入 ingest.py（`python extract.py 材料目录 -o material.txt` 仍可用）。"""
+"""Legacy entry point: merged into ingest.py (`python extract.py materials -o material.txt` still works)."""
 import runpy
 import sys
 from pathlib import Path

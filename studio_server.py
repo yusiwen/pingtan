@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""slidecast studio：一条龙的网页流水线。
+"""slidecast studio: the end-to-end web pipeline.
 
-    上传语料（pdf/docx/pptx/md/txt/视频/音频/网页） → 选音色（预置 or 克隆自己的录音）
-    → 出片（PPT + 口播 + 字幕 → 1080p mp4）→ 在线看成果、下载 pptx/srt
+    upload material (pdf/docx/pptx/md/txt/video/audio/web page) -> pick a voice (built-in or clone your own)
+    -> render (PPT + narration + subs -> 1080p mp4) -> watch it online, download pptx/srt
 
     .venv/bin/python studio_server.py                  # http://127.0.0.1:8770
     .venv/bin/python studio_server.py --port 8770
 
-任务目录：jobs/<jobid>/（gitignore 掉了），每个任务一次完整跑批，互不干扰。
-同一时刻只跑一个渲染（f5 和 ffmpeg 都很吃资源），其余排队。
+Job directory: jobs/<jobid>/ (gitignored); each job is one full run and they do not interfere.
+Only one render runs at a time (f5 and ffmpeg are both resource hogs); the rest queue up.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ REFS = VOICES / "refs"
 WEB = HERE / "web"
 SCRIPT = VOICES / "ref.txt"
 
-# 预置音色（edge-tts，免费无需模型）
+# built-in voices (edge-tts, free, no model)
 EDGE_VOICES = [
     ("zh-CN-YunxiNeural", "云希 · 年轻男声，偏轻快"),
     ("zh-CN-YunjianNeural", "云健 · 男声，播报感强"),
@@ -50,7 +50,7 @@ EDGE_VOICES = [
     ("zh-CN-XiaoyiNeural", "晓伊 · 女声，偏年轻"),
 ]
 
-# CLI 输出 → 进度
+# CLI output -> progress
 STAGE_RULES = [
     (re.compile(r"^\s*\[URL\]"), 8, "下载语料"),
     (re.compile(r"^\s*\[(字幕|音频|视频|ASR)\]"), 12, "处理视频"),
@@ -113,7 +113,7 @@ RUN_LOCK = threading.Lock()          # 同一时刻只跑一个
 
 
 def save_meta(job: Job) -> None:
-    """把状态写进 jobs/<id>/meta.json —— 服务重启后据此恢复，而不是当新任务。"""
+    """Write state into jobs/<id>/meta.json so a restart recovers the same job instead of a new one."""
     try:
         (job.dir / "meta.json").write_text(json.dumps({
             "id": job.id, "filename": job.filename, "created": job.created,
@@ -138,9 +138,9 @@ def push(job: Job, line: str) -> None:
 
 
 def worker(job: Job, cfg: dict) -> None:
-    """按配置快照拼出 slidecast 命令行，跑完更新状态。
+    """Build the slidecast command line from a config snapshot, then update state when it finishes.
 
-    配置必须是传入的快照：多个 start 请求同时进来时，读 job.config 会拿到别人的。
+    The config must be the snapshot passed in: with several start requests at once, reading job.config picks up someone else's.
     """
     engine = cfg.get("engine", "edge")
     cmd = [PY, str(HERE / "slidecast.py"), "run", job.src,
@@ -245,14 +245,14 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         if str(args[1] if len(args) > 1 else "").startswith(("4", "5")):
             sys.stderr.write(f"{self.address_string()} {format % args}\n")
 
-    # ------------------------------------------------------------ 鉴权
+    # ------------------------------------------------------------ auth
     def _gate(self) -> bool:
-        """绑到局域网/公网时，所有请求都要令牌。带 ?t= 进来顺手种 cookie，
-        之后页面里的 fetch / <video> / 下载链接都自动带上，前端不用改。"""
+        """When bound to LAN/public, every request needs the token. Arriving with ?t= plants a cookie
+        so the page's fetch / <video> / download links carry it automatically and the frontend stays untouched."""
         if not TOKEN:
             return True
-        # 从本机（含 SSH 隧道，源地址就是 127.0.0.1）来的免令牌：本机进程本来就能读这些文件，
-        # 而隧道那头是可信的你自己。局域网来的才要令牌。
+        # loopback clients (including SSH tunnels, whose source address is 127.0.0.1) skip the token:
+        # local processes can read these files anyway, and the tunnel ends at you. LAN clients need it.
         if _is_loopback(self.client_address[0]):
             return True
         q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -268,7 +268,7 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         self._json({"error": "需要令牌：用启动时打印的 http://<地址>/?t=<token> 打开"}, 401)
         return False
 
-    # ------------------------------------------------------------ 基础
+    # ------------------------------------------------------------ basics
     def _send(self, code, body: bytes, ctype: str, extra: dict | None = None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -291,7 +291,7 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         self._json({"error": msg}, code)
 
     def _file(self, path: Path, ctype: str):
-        """带 Range 的文件服务，mp4 必须要有才能拖进度条。"""
+        """File serving with Range; mp4 needs it for a scrubbable progress bar."""
         if not path.exists():
             return self._err("文件不存在", 404)
         size = path.stat().st_size
@@ -384,8 +384,8 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         p = u.path
         q = urllib.parse.parse_qs(u.query)
 
-        # /api/upload 走流式落盘（可能 2GB）；其余接口体量很小，在这里**只读一次** body。
-        # 注意：body 绝不能读第二次 —— rfile 已被消费，再读会一直等新字节把连接挂死。
+        # /api/upload streams to disk (up to 2GB); every other route is tiny, so read the body **once** here.
+        # body must never be read twice -- rfile is consumed, a second read waits for bytes that never come and hangs.
         if p != "/api/upload":
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
@@ -471,9 +471,9 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         return self._err("not found", 404)
 
     def _import_url(self, body: bytes):
-        """把公网 URL 建成一个任务。只做校验与登记，抓取留到出片时由流水线做一次。
+        """Create a job from a public URL. Validation and registration only; the pipeline fetches once at render time.
 
-        这样不会下载两遍（渲染时命中 fetch_url 的缓存），进度也能从流水线输出里读。
+        That avoids downloading twice (the render hits fetch_url's cache) and lets progress come from pipeline output.
         """
         import fetch_url
 
@@ -531,7 +531,7 @@ def lan_ip() -> str:
 
 
 def recover() -> None:
-    """重启后把已有任务目录挂回来（只读回状态，不自动重跑）。"""
+    """Re-attach existing job directories after a restart (state only, never auto-rerun)."""
     if not JOBS.is_dir():
         return
     for jdir in sorted(JOBS.iterdir()):
@@ -560,7 +560,7 @@ def recover() -> None:
                 "duration": round(float(dur or 0), 1),
                 "size_mb": round(job.video.stat().st_size / 1e6, 1)}
         elif m.get("status") in ("running", "queued"):
-            # 上次跑到一半服务没了：别假装它还是新建任务
+            # the service died mid-run: do not pretend it is still a fresh job
             job.status = "interrupted"
             job.stage = "上次中断"
             job.progress = m.get("progress", 0)

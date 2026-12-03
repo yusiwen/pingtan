@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""兼容入口：等价于 `slidecast.py run ...`（老的 `python run.py days/x` 仍然可用）。"""
+"""Legacy entry point: same as `slidecast.py run ...` (`python run.py days/x` still works)."""
 import runpy
 import sys
 from pathlib import Path

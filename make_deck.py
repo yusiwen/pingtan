@@ -3,14 +3,14 @@
 
 deck.json shape:
 {
-  "title": "Day 3 信息安全意识培训",
+  "title": "Day 3 Security Awareness Training",
   "subtitle": "Security Operations · 2026-12-02",
   "slides": [
     {"type": "cover"},                                   # uses title/subtitle
-    {"type": "section", "title": "一、为什么是我", "kicker": "PART 01"},
+    {"type": "section", "title": "1. Why me", "kicker": "PART 01"},
     {"type": "bullets", "title": "...", "bullets": ["a", {"text": "b", "level": 1}],
-     "notes": "口播稿……"},
-    {"type": "statement", "big": "「一句话结论」", "notes": "..."}
+     "notes": "narration script ..."},
+    {"type": "statement", "big": "\"one-line takeaway\"", "notes": "..."}
   ]
 }
 Every slide's "notes" becomes the spoken script; make_voice.py reads it.

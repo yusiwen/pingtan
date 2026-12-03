@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """source.md -> deck.json
 
-三种模式：
-  --mode script   纯规则：文案按小节切页，原话直接当口播稿（不联网、不用 LLM，永远可用）
-  --mode llm      调 LLM 重写成讲师口吻（OpenAI 兼容接口或 ollama）
-  --mode auto     有 LLM 就用 llm，没有就退到 script
+Three modes:
+  --mode script   rule-based: one page per section, the original wording is the narration
+                  (no network, no LLM, always works)
+  --mode llm      have an LLM rewrite it in a lecturer's voice (OpenAI-compatible API or ollama)
 
-LLM 后端（按顺序自动探测）：
-  OPENAI_API_KEY + OPENAI_BASE_URL   （DeepSeek/Moonshot/本地 vLLM 都走这个）
-  OLLAMA_HOST + SLIDECAST_OLLAMA_MODEL（默认 http://localhost:11434 + qwen3:8b）
+LLM backends (probed in order):
+  OPENAI_API_KEY + OPENAI_BASE_URL    (DeepSeek / Moonshot / local vLLM all go here)
+  OLLAMA_HOST + SLIDECAST_OLLAMA_MODEL (defaults: http://localhost:11434 + qwen3:8b)
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ JSON 结构：
 ===== 材料结束 ====="""
 
 
-# ---------------------------------------------------------------- LLM 后端
+# ---------------------------------------------------------------- LLM backends
 def backend() -> tuple[str, dict] | None:
     key = os.getenv("OPENAI_API_KEY") or os.getenv("SLIDECAST_API_KEY")
     if key:
@@ -104,7 +104,7 @@ def parse_json(text: str) -> dict:
     return json.loads(text[i : j + 1])
 
 
-# ---------------------------------------------------------------- 规则模式
+# ---------------------------------------------------------------- rule-based mode
 CLEAN = re.compile(r"^\[(?:\d+:\d+|p\.\d+|slide \d+)\]$")
 
 
@@ -146,7 +146,7 @@ def split_sections(text: str) -> list[tuple[str, str]]:
 
 SENT = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]?")
 
-# 这些开头/结尾的短语单独拿出来当"要点"是没有意义的碎片
+# Phrases that only open or close a sentence are meaningless fragments as bullets
 BAD_HEAD = re.compile(r"^(还|或者|或|而是|而|但|但是|也|就|所以|因此|如果|因为|"
                       r"比如|比如说|另外|其次|最后|第一|第二|第三|首先|同时|这样)")
 BAD_TAIL = re.compile(r"[的了也呢啊吧是]|[的地得]$")
@@ -166,7 +166,7 @@ def chunk(text: str, lo: int, hi: int) -> list[str]:
             cur = ""
     if cur:
         out.append(cur)
-    # 太碎的片段并进前一段，避免出现 7 秒一页
+    # merge fragments that are too short into the previous one, avoid 7-second pages
     merged: list[str] = []
     for c in out:
         if merged and len(c) < 70:
@@ -177,7 +177,7 @@ def chunk(text: str, lo: int, hi: int) -> list[str]:
 
 
 def bullets_from(text: str, n: int = 4) -> list[str]:
-    """从一段话里挑几个能独立站住的短句当要点。"""
+    """Pick a few sentences that can stand on their own as bullets."""
     cand: list[str] = []
     for s in re.split(r"[。！？!?；;，,、：:]", text):
         s = s.strip("　 \t")
@@ -191,7 +191,7 @@ def bullets_from(text: str, n: int = 4) -> list[str]:
             break
     if len(cand) >= 2:
         return cand
-    # 兜底：用第一句截到标点（保证不拦腰截断）
+    # fallback: take the first sentence up to its punctuation (never cut mid-sentence)
     first = re.split(r"[。！？!?；;]", text.strip())[0]
     cut = max((first.rfind(x) for x in "，、,"), default=-1)
     head = first[: cut if cut >= 6 else min(len(first), 22)]
@@ -202,13 +202,13 @@ def script_mode(source: str, minutes: float, footer: str) -> dict:
     target = int(minutes * 60 * CHARS_PER_SEC)
     lo, hi = 110, 190
     secs = split_sections(source) or [("", source)]
-    # 页数按目标字数定，至少 5 页（含封面/结尾）
+    # page count follows the target length, at least 5 (cover + closing included)
     want = max(5, min(14, round(target / 150)))
     pool: list[tuple[str, str]] = []
     for title, body in secs:
         for c in chunk(body, lo, hi):
             pool.append((title, c))
-    # 均匀抽，保持原顺序
+    # sample evenly, keep the original order
     if len(pool) > want - 2:
         step = len(pool) / (want - 2)
         pool = [pool[int(i * step)] for i in range(want - 2)]
@@ -236,7 +236,7 @@ def script_mode(source: str, minutes: float, footer: str) -> dict:
         if kicker:
             s["kicker"] = kicker
         slides.append(s)
-        # 中间插一页强调页
+        # insert an emphasis page in the middle
         if total_secs >= 4 and idx == total_secs // 2:
             key = clip(max(sentences(body), key=len), 32) if sentences(body) else ttl
             slides.append({"type": "statement", "big": f"「{key.rstrip('。')}」",
@@ -244,7 +244,7 @@ def script_mode(source: str, minutes: float, footer: str) -> dict:
                            "notes": f"这里我想停一下。{key.rstrip('。')}。"
                                     f"这一条是材料里最容易被忽略、但最容易出问题的部分，"
                                     f"大家在实操前先把它记住。"})
-    # 作业页：优先用各小节标题——比重复正文要点有意义
+    # homework page: prefer section titles, more meaningful than repeating bullets
     heads = [re.sub(r"^[\s一二三四五六七八九十\d]+[、.．)）]\s*", "", t)
              for t, _ in secs if t][:3]
     points: list[str] = [clip(h, 20) for h in heads]
@@ -270,7 +270,7 @@ def sentences(t: str) -> list[str]:
 
 
 def clip(text: str, n: int) -> str:
-    """按标点截断，绝不拦腰砍字。"""
+    """Cut at punctuation, never mid-character."""
     text = text.strip()
     if len(text) <= n:
         return text
@@ -281,7 +281,7 @@ def clip(text: str, n: int) -> str:
     return text[:n]
 
 
-# ---------------------------------------------------------------- 主流程
+# ---------------------------------------------------------------- main flow
 def validate(spec: dict) -> None:
     if not isinstance(spec.get("slides"), list) or not spec["slides"]:
         raise ValueError("缺 slides[]")

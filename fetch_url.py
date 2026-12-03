@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""URL 语料抓取：安全闸门 + 流式下载 + 类型嗅探 + 正文抽取。
+"""URL corpus fetching: safety gate + streaming download + type sniffing + text extraction.
 
     python fetch_url.py https://arxiv.org/pdf/1706.03762v7 -o /tmp/x.pdf
     python fetch_url.py https://www.ruanyifeng.com/blog/... -o /tmp/x.md
 
-设计见 docs/url-and-arxiv.md。本模块只负责"把 URL 变成磁盘上的文件 / 一段正文"，
-文档类（pdf/docx/pptx）的解析交给 ingest.py 按后缀复用现有函数，避免两套逻辑。
+Design notes: docs/url-and-arxiv.md. This module only turns a URL into a file on disk or a piece
+of text; parsing of documents (pdf/docx/pptx) is delegated to ingest.py by suffix so there is only one implementation.
 
-安全约定（可用环境变量覆盖，均默认关闭放行）：
-- 只允许 http/https
-- 解析 DNS 后拒绝回环/内网/链路本地/保留地址（防 SSRF）
-- 每次 3xx 跳转后重新校验，最多 5 跳
-- 单文件上限 2GB，总超时 120s
-- `SLIDECAST_URL_ALLOW=example.com,*.corp.local` 白名单放行指定主机（内网 Wiki 等）
+Safety rules (overridable by env vars; nothing is allowlisted by default):
+- http/https only
+- resolve DNS, then reject loopback / private / link-local / reserved addresses (SSRF protection)
+- re-validate after every 3xx hop, at most 5 hops
+- 2GB per file, 120s overall timeout
+- `SLIDECAST_URL_ALLOW=example.com,*.corp.local` allowlists specific hosts (internal wiki etc.)
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ CTYPE_EXT = {
     "audio/x-wav": ".wav",
 }
 
-# 需要 yt-dlp 而不是直连下载的站点（阶段 2 使用，这里只做判定）
+# Sites that need yt-dlp instead of a plain download (detection only; see fetch_video.py)
 VIDEO_SITES = (
     "youtube.com", "youtu.be", "bilibili.com", "b23.tv", "v.qq.com",
     "youku.com", "iqiyi.com", "douyin.com", "vimeo.com", "ted.com",
@@ -60,10 +60,10 @@ VIDEO_SITES = (
 
 
 class FetchError(RuntimeError):
-    """抓取失败。message 直接给用户看，要可读。"""
+    """Fetch failed. The message is shown to users, so keep it readable."""
 
 
-# --------------------------------------------------------------- 安全闸门
+# --------------------------------------------------------------- safety gate
 def _allow_patterns() -> list[str]:
     raw = os.environ.get("SLIDECAST_URL_ALLOW", "")
     return [p.strip().lower() for p in raw.split(",") if p.strip()]
@@ -81,10 +81,10 @@ def _allowed_host(host: str) -> bool:
     return False
 
 
-# 显式黑名单而不是 ipaddress.is_private：
-# 代理 TUN 会把**所有**公网域名解析到 fake-ip 段 198.18.0.0/15，用 is_private 判断会误杀
-# 一切外网（本机 arxiv.org → 198.18.6.74）。198.18/15 在本机不可路由、连出去仍要经代理，
-# 放行它不会多出一条内网入口。
+# Explicit denylist instead of ipaddress.is_private:
+# a proxy TUN resolves **every** public hostname into the fake-ip range 198.18.0.0/15, so
+# is_private would reject all of them (arxiv.org -> 198.18.6.74 on this host). 198.18/15 is not
+# routable here and still leaves through the proxy, so allowing it opens no internal path.
 _BAD_NETS = [ipaddress.ip_network(n) for n in (
     "0.0.0.0/8",          # 本网络
     "127.0.0.0/8",        # 回环
@@ -108,7 +108,7 @@ def _bad_ip(ip: str) -> bool:
 
 
 def check_url(url: str) -> str:
-    """校验 schema、主机与解析出的地址。返回规范化后的 URL。"""
+    """Validate scheme, host and resolved addresses. Returns the normalized URL."""
     u = urllib.parse.urlparse(url.strip())
     if u.scheme not in ("http", "https"):
         raise FetchError(f"只支持 http/https，这是 {u.scheme or '无协议'}：{url[:80]}")
@@ -130,9 +130,9 @@ def check_url(url: str) -> str:
     return url.strip()
 
 
-# --------------------------------------------------------------- 类型判定
+# --------------------------------------------------------------- type detection
 def _sniff_kind(head: bytes) -> str:
-    """按 magic bytes 判定真实类型，不信扩展名。"""
+    """Detect the real type from magic bytes; never trust the extension."""
     if head.startswith(b"%PDF"):
         return ".pdf"
     if head[:4] == b"PK\x03\x04":          # zip 容器：docx/pptx/xlsx，具体看内部目录
@@ -156,7 +156,7 @@ def _sniff_kind(head: bytes) -> str:
 
 
 def _zip_kind(path: Path) -> str:
-    """docx/pptx/xlsx 都是 zip；靠内部目录名判，不信 Content-Type。"""
+    """docx/pptx/xlsx are all zip containers; look at the internal directory, not Content-Type."""
     import zipfile
 
     try:
@@ -205,13 +205,13 @@ def _decode_body(raw: bytes, encoding: str) -> bytes:
     raise FetchError(f"不支持的 Content-Encoding: {enc}")
 
 
-# --------------------------------------------------------------- 下载
+# --------------------------------------------------------------- download
 class _StopRedirect(urllib.request.HTTPRedirectHandler):
-    """不跟随跳转。
+    """Do not follow redirects.
 
-    默认的 urlopen 会自己跟 302 —— 那样"每跳重新校验"就是一句空话：
-    一个 302 指向 169.254.169.254 会直接被连上去（云元数据泄露）。
-    返回 None 让 urlopen 抛 HTTPError(3xx)，由 fetch_to_file 的循环接管并逐跳校验。
+    urlopen follows 302 on its own, which would make "re-validate every hop" a lie:
+    a 302 pointing at 169.254.169.254 would simply be connected to (cloud metadata leak).
+    Returning None makes urlopen raise HTTPError(3xx); the loop in fetch_to_file takes over and checks each hop.
     """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
@@ -231,7 +231,7 @@ def _open_once(url: str):
 
 
 def fetch_to_file(url: str, workdir: Path) -> Path:
-    """下载到 workdir/url/<sha1>/raw.<ext>，带缓存。返回落盘路径。"""
+    """Download to workdir/url/<sha1>/raw.<ext>, with caching. Returns the path on disk."""
     url = check_url(url)
     key = hashlib.sha1(url.encode()).hexdigest()[:16]
     dest_dir = workdir / "url" / key
@@ -251,7 +251,7 @@ def fetch_to_file(url: str, workdir: Path) -> Path:
                 final = r.geturl()
 
                 ext = _ext_from_url(final) or _ext_from_ctype(ctype)
-                # 流式落盘，边写边判类型；先写 .part 再改名，避免半截文件进缓存
+                # stream to disk, sniffing while writing; write .part first and rename, so no half file lands in the cache
                 part = dest_dir / "raw.part"
                 total = 0
                 head = b""
@@ -273,7 +273,7 @@ def fetch_to_file(url: str, workdir: Path) -> Path:
                     part.unlink(missing_ok=True)
                     raise FetchError(f"服务器返回空内容：{final[:100]}")
 
-                # 压缩体（有些站即使没请求也发 gzip）解压后重新落盘
+                # some sites send gzip even when not asked; decompress and rewrite
                 if enc and enc.lower() not in ("identity",):
                     raw = _decode_body(part.read_bytes(), enc)
                     part.write_bytes(raw)
@@ -320,9 +320,9 @@ def _j(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
-# --------------------------------------------------------------- 正文抽取
+# --------------------------------------------------------------- text extraction
 def html_to_text(raw: str) -> str:
-    """trafilatura 抽正文；抽不出来（<200 字）才退回正则去标签。"""
+    """Extract the body with trafilatura; fall back to a tag-stripping regex when it yields <200 chars."""
     try:
         import trafilatura
 
@@ -338,7 +338,7 @@ def html_to_text(raw: str) -> str:
 
 
 def read_text_file(p: Path) -> str:
-    """按 BOM / meta charset / utf-8 顺序解码。"""
+    """Decode trying BOM, then the meta charset, then utf-8."""
     raw = p.read_bytes()
     m = re.search(rb'charset=["\']?\s*([\w-]{2,20})', raw[:4096], re.I)
     for enc in ([m.group(1).decode()] if m else []) + ["utf-8-sig", "gb18030"]:

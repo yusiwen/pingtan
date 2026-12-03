@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""录音体检 + 归一化：把手机随手录的声音变成克隆模型能吃的参考音频。
+"""Recording diagnosis + normalization: turn a casual phone recording into reference audio a cloner can use.
 
     python voice_sample.py voices/me-original.m4a --ref-text voices/ref.txt
     python voice_sample.py voices/me-original.m4a -o voices/me.wav --no-normalize
 
-检查项：时长 / 采样率 / 声道 / 响度(LUFS) / 峰值 / 大致信噪比 / 静音占比。
-不达标只警告不阻断——但如果 SNR 或削波报警，重录比修更省事。
+Checks: duration / sample rate / channels / loudness (LUFS) / true peak / rough SNR / silence ratio.
+Failing a check only warns, never blocks -- but when SNR or clipping alarms, re-recording beats fixing.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def ffprobe(path: Path) -> dict:
 
 
 def loudness(path: Path) -> dict:
-    """ffmpeg loudnorm 一次分析：拿 LUFS、真峰值。"""
+    """One loudnorm pass to read LUFS and true peak."""
     r = subprocess.run(
         ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path),
          "-af", "loudnorm=print_format=json", "-f", "null", "-"],
@@ -52,7 +52,7 @@ def loudness(path: Path) -> dict:
 
 
 def snr_and_silence(path: Path, sr: int = 16000) -> tuple[float, float]:
-    """按帧能量估一个粗糙 SNR 和静音占比（够用就行，不做专业测量）。"""
+    """Estimate rough SNR and silence ratio from frame energy (good enough; this is not metrology)."""
     import numpy as np
 
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1",
@@ -73,11 +73,11 @@ def snr_and_silence(path: Path, sr: int = 16000) -> tuple[float, float]:
 
 
 def normalize(src: Path, dest: Path, target_lufs: float = -20.0) -> float:
-    """单声道 24k、高通去掉低频轰鸣、把整体响度拉到 target_lufs。
+    """Mono 24k, high-pass the rumble, pull overall loudness to target_lufs.
 
-    踩过的坑：`volume=+NdB` 之后实测只涨约 N/2（stereo→mono 权重 + loudnorm 门限），
-    所以这里用**测出来再补**的反馈环，2 轮就收敛；配 alimiter 保证峰值不爆。
-    返回成品实际 LUFS。
+    Pitfall: after `volume=+NdB` the measured level only rises about N/2 (stereo->mono weighting + loudnorm gating),
+    so this uses a measure-then-correct loop that converges in two rounds, plus alimiter so peaks never clip.
+    Returns the actual LUFS of the result.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     meas = loudness(src)
@@ -102,7 +102,7 @@ def normalize(src: Path, dest: Path, target_lufs: float = -20.0) -> float:
 
 def analyze(src: Path, out: Path, ref_text: Path | None,
             do_normalize: bool = True) -> dict:
-    """体检 + 归一化，返回结构化结果（CLI 打印和 HTTP 服务共用）。"""
+    """Diagnose + normalize, returning a structured result (shared by the CLI and the HTTP service)."""
     info = ffprobe(src)
     loud = loudness(src)
     snr, silent = snr_and_silence(src)

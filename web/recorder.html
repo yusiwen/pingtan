@@ -197,7 +197,7 @@ async function startRec(){
     uploadBlob(blob, (mime.includes('mp4') ? 'rec.mp4' : 'rec.webm'));
   };
   mediaRecorder.start();
-  // 电平表
+  // level meter
   audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
   const src = audioCtx.createMediaStreamSource(stream);
   const an = audioCtx.createAnalyser(); an.fftSize = 1024; src.connect(an);

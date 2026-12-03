@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""独立录音服务：只想录一段参考音频时用这个（studio 里已内置同样的功能）。
+"""Standalone recording service, for when you only want one reference clip (studio has the same feature built in).
 
     .venv/bin/python recorder_server.py            # http://127.0.0.1:8765
-    ssh -N -L 8765:127.0.0.1:8765 you@<本机>       # 在 MacBook 上开隧道后访问 localhost
+    ssh -N -L 8765:127.0.0.1:8765 you@<host>       # from the laptop, open the tunnel then use localhost
 
-接口全部来自 voice_api.VoiceAPI —— 和 studio 共用同一份实现，不会两处漂移。
+All endpoints come from voice_api.VoiceAPI, shared with studio so the two cannot drift apart.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ WEB = HERE / "web"
 
 
 def audio_input_present() -> bool:
-    """本机有没有采集设备（DGX Spark 这类机器只有 HDMI 输出）。"""
+    """Whether this host has a capture device (DGX Spark-class boxes only expose HDMI output)."""
     try:
         return "card " in subprocess.run(["arecord", "-l"], capture_output=True,
                                          text=True).stdout

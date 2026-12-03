@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""声音准备相关的接口（录音 → 体检 → 切片 → 试听验收），被 studio 和独立录音服务共用。
+"""Voice-preparation endpoints (record -> diagnose -> slice -> audition), shared by studio and the recorder.
 
-宿主类只需继承 VoiceAPI 并在 do_GET / do_POST 里先问一句：
+A host class only has to inherit VoiceAPI and ask it first inside do_GET / do_POST:
 
     if self.v_get(path, query):   return
     if self.v_post(path, query, body): return
 
-宿主不需要提供任何 helper —— 这里自带响应、Range、错误处理。
+The host needs no helpers -- responses, Range and error handling all live here.
 """
 from __future__ import annotations
 
@@ -41,8 +41,8 @@ CLIP_RE = re.compile(r"^clip\d+\.(wav|txt)$")
 AUDIO_EXT = {"webm": ".webm", "mp4": ".mp4", "m4a": ".m4a", "ogg": ".ogg",
              "wav": ".wav", "mp3": ".mp3", "amr": ".amr", "aac": ".aac"}
 
-# 验收用试听文本：故意和朗读稿不同（否则听不出是克隆还是回放），
-# 中间塞数字和分句，专挑吃字的地方
+# Audition text for acceptance: deliberately different from the reading script (otherwise you cannot
+# tell a clone from playback), with numbers and clause breaks aimed at where voices swallow sounds
 SAMPLE_TEXT = (
     "这一页我主要讲三件事。第一，问题到底出在哪里；第二，怎么判断严重程度；"
     "第三，由谁来跟进。这个月的转化率是百分之十二点八，比上个月提高了三个百分点。"
@@ -80,7 +80,7 @@ def latest_take() -> Path | None:
 
 
 def clone_refs() -> list[dict]:
-    """已切好的参考片段（含文本、时长、语速），给前端选音色用。"""
+    """Ready-made reference clips (text, duration, speaking rate) for the voice picker."""
     out = []
     if not REFS.is_dir():
         return out
@@ -119,13 +119,13 @@ def voice_state() -> dict:
 
 
 class VoiceAPI(_Base):
-    """声音准备的 HTTP 接口。所有方法都以 v_ 开头，避免和宿主撞名。
+    """HTTP endpoints for voice preparation. Every method starts with v_ to avoid clashing with the host.
 
-    宿主类写成 class Handler(VoiceAPI, BaseHTTPRequestHandler) 即可；
-    运行时时 VoiceAPI 的基类是 object，方法解析交给宿主。
+    Write the host as class Handler(VoiceAPI, BaseHTTPRequestHandler);
+    at runtime VoiceAPI's base is object, so method resolution goes to the host.
     """
 
-    # ------------------------------------------------------------ 响应
+    # ------------------------------------------------------------ responses
     def v_send(self, code: int, body: bytes, ctype: str):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -142,7 +142,7 @@ class VoiceAPI(_Base):
         self.v_json({"error": msg}, code)
 
     def serv_file(self, path: Path, ctype: str):
-        """带 Range 的文件服务（音频要能拖进度条）。"""
+        """File serving with Range (audio needs a scrubbable progress bar)."""
         if not path.exists():
             return self.v_err("文件不存在", 404)
         size = path.stat().st_size

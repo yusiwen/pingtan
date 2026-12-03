@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""deck.pptx 的备注 -> 每页配音 + timing.json + subs.srt。
+"""deck.pptx speaker notes -> per-slide audio + timing.json + subs.srt.
 
-音色来源三种（--engine）：
-  edge  预置音色（默认，免费，无需模型）
-  f5    本地声音克隆（--ref 你的录音 --ref-text 对应文字）
-  http  远程克隆服务，兼容 GPT-SoVITS api_v2（--tts-url http://127.0.0.1:9880）
+Three voice sources (--engine):
+  edge  built-in voices (default, free, no model)
+  f5    local voice cloning (--ref your recording --ref-text its transcript)
+  http  remote cloning service speaking GPT-SoVITS api_v2 (--tts-url http://127.0.0.1:9880)
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ def main() -> int:
     ap.add_argument("--rate", default="-4%", help="语速，负值更慢更稳")
     ap.add_argument("--volume", default="+0%")
     ap.add_argument("--outdir", default="build")
-    # 音色来源
+    # voice source
     ap.add_argument("--engine", default="edge", choices=["edge", "f5", "http"])
     ap.add_argument("--ref", help="参考音频（f5/http 必填），如 voices/me.wav")
     ap.add_argument("--ref-text", help="参考音频逐字稿；也可用 --ref-text-file")
@@ -103,7 +103,7 @@ def main() -> int:
            "volume": args.volume, "ref_audio": args.ref, "ref_text": ref_text,
            "url": args.tts_url, "model": args.f5_model, "speed": args.speed}
     ext = ext_for(args.engine)
-    # 文件名带音源标签，否则换引擎/换音色时会撞上上一轮的缓存（断点续跑只看文件在不在）
+    # tag the filename with the voice source, otherwise switching engine/voice reuses last round's cache (resume only checks existence)
     ref_stem = Path(args.ref).stem if args.ref else ""
     tag = "" if args.engine == "edge" else f"-{args.engine}" + (f"-{ref_stem}" if ref_stem else "")
 

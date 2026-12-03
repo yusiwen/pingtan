@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""视频/音频 -> 文字稿（本地 faster-whisper，CPU int8，无需联网）。
+"""Video/audio -> transcript (local faster-whisper, CPU int8, no network needed).
 
-    python transcribe.py 录屏.mp4 --model small
-    python transcribe.py 讲座.mp3 --model medium --lang zh
+    python transcribe.py rec.mp4 --model small
+    python transcribe.py talk.mp3 --model medium --lang zh
 
-产出（默认 build/ 下）: transcript.json（带时间轴）/ transcript.txt / transcript.srt
+Outputs (under build/ by default): transcript.json (with timestamps) / transcript.txt / transcript.srt
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ ZH_PROMPT = "以下是普通话简体中文的技术培训内容，请转写成�
 
 
 def to_f32(media: Path, sr: int = 16000):
-    """用 ffmpeg 直接解成 float32 mono，绕开 faster-whisper 对 PyAV 版本的依赖。"""
+    """Decode with ffmpeg straight to float32 mono, bypassing faster-whisper's PyAV version pinning."""
     import numpy as np
 
     r = subprocess.run(
@@ -35,7 +35,7 @@ def to_f32(media: Path, sr: int = 16000):
 
 
 def t2s(text: str) -> str:
-    """whisper 经常吐繁体，有 opencc 就转简体。"""
+    """whisper often emits Traditional Chinese; convert to Simplified when opencc is available."""
     try:
         import opencc
 

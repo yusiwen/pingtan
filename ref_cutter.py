@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""把一段长录音自动切成克隆模型能用的参考片段（8–12 秒）＋逐字稿。
+"""Cut a long recording into reference clips a cloning model can use (8-12s) plus their transcripts.
 
-为什么要切：F5-TTS / GPT-SoVITS 这类零样本克隆只吃 5–12 秒参考。
-喂 35 秒音频配 158 字全文，模型会按错误的语速估算时长——实测成片 3 秒读完 56 个字、
-ASR 完全还原不出来。切准了才像。
+Why split: zero-shot cloners like F5-TTS / GPT-SoVITS only accept 5-12s of reference audio.
+Feed 35s of audio with 158 characters of text and the model estimates duration from the wrong rate:
+a measured run read 56 characters in 3 seconds and ASR could not recover it. Cut it right and it matches.
 
     python ref_cutter.py voices/me.wav --script voices/ref.txt
 
-做法：ASR 拿到每句的时间轴 → 用 difflib 把它对齐回你念的原文（原文才是准确文本）
-      → 在句子边界上切出 8–12 秒的片段，输出 voices/refs/clip01.wav + clip01.txt
+Approach: ASR gives a timeline per sentence -> map it back onto the text you actually read (the text is
+the accurate side) -> cut 8-12s clips on sentence boundaries -> voices/refs/clip01.wav + clip01.txt
 """
 from __future__ import annotations
 
@@ -51,16 +51,16 @@ def split_sent(text: str) -> list[str]:
 
 
 def align_to_script(segs: list[dict], script: str) -> list[dict]:
-    """给每句 ASR 配上原文句子（原文才是准确文本），按字符数就近对齐。
+    """Attach source sentences to ASR segments (the source text is the accurate side), aligning by character count.
 
-    比逐字 difflib 稳：ASR 的错字不影响"这段音频对应原文哪几句"的判断。
+    More robust than char-level difflib: ASR typos do not break the "which sentences does this audio cover" decision.
     """
     sents = split_sent(script)
     out, si = [], 0
     for k, s in enumerate(segs):
         want = len(s["text"])
         take: list[str] = []
-        # 一直吃到字符数最接近 ASR 这句为止
+        # keep consuming until the character count best matches this ASR segment
         while si < len(sents):
             cur = sum(len(x) for x in take)
             if take and abs(cur + len(sents[si]) - want) > abs(cur - want):
@@ -87,7 +87,7 @@ def cut_clips(audio: Path, aligned: list[dict], script: str, outdir: Path,
     clips, i, n = [], 0, 0
     while i < len(aligned) and n < max_clips:
         j = i
-        # 往前吃到 lo–hi 秒之间、且落在句末的边界
+        # extend to a sentence-final boundary between lo and hi seconds
         while j < len(aligned) and aligned[j]["end"] - aligned[i]["start"] < lo:
             j += 1
         while j + 1 < len(aligned) and aligned[j + 1]["end"] - aligned[i]["start"] <= hi:
