@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import secrets
 import queue
 import re
 import shutil
@@ -228,6 +230,13 @@ UPLOAD_EXT = {".pdf", ".docx", ".doc", ".pptx", ".ppt", ".md", ".txt", ".html",
 MAX_UPLOAD = 2 * 1024 ** 3      # 2GB
 
 
+TOKEN = ""            # 空 = 不校验（只在 127.0.0.1 上可以这样）
+
+
+def _is_loopback(host: str) -> bool:
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
 class Handler(VoiceAPI, BaseHTTPRequestHandler):
     server_version = "slidecast-studio/1.0"
     timeout = 60                     # 客户端半路消失时别把线程卡死
@@ -235,6 +244,29 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
     def log_message(self, format, *args):  # noqa: A002
         if str(args[1] if len(args) > 1 else "").startswith(("4", "5")):
             sys.stderr.write(f"{self.address_string()} {format % args}\n")
+
+    # ------------------------------------------------------------ 鉴权
+    def _gate(self) -> bool:
+        """绑到局域网/公网时，所有请求都要令牌。带 ?t= 进来顺手种 cookie，
+        之后页面里的 fetch / <video> / 下载链接都自动带上，前端不用改。"""
+        if not TOKEN:
+            return True
+        # 从本机（含 SSH 隧道，源地址就是 127.0.0.1）来的免令牌：本机进程本来就能读这些文件，
+        # 而隧道那头是可信的你自己。局域网来的才要令牌。
+        if _is_loopback(self.client_address[0]):
+            return True
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if TOKEN in q.get("t", []):
+            self._new_cookie = True
+            return True
+        if self.headers.get("X-Token") == TOKEN:
+            return True
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "sc_token" and v == TOKEN:
+                return True
+        self._json({"error": "需要令牌：用启动时打印的 http://<地址>/?t=<token> 打开"}, 401)
+        return False
 
     # ------------------------------------------------------------ 基础
     def _send(self, code, body: bytes, ctype: str, extra: dict | None = None):
@@ -244,6 +276,10 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
+        if getattr(self, "_new_cookie", False):
+            self.send_header("Set-Cookie",
+                             f"sc_token={TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800")
+            self._new_cookie = False
         self.end_headers()
         self.wfile.write(body)
 
@@ -293,6 +329,8 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ GET
     def do_GET(self):
+        if not self._gate():
+            return
         u = urllib.parse.urlparse(self.path)
         p = u.path
         q = urllib.parse.parse_qs(u.query)
@@ -340,6 +378,8 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ POST
     def do_POST(self):
+        if not self._gate():
+            return
         u = urllib.parse.urlparse(self.path)
         p = u.path
         q = urllib.parse.parse_qs(u.query)
@@ -541,7 +581,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8770)
+    ap.add_argument("--token", default=os.environ.get("SLIDECAST_TOKEN", ""),
+                    help="绑非回环地址时的访问令牌；不给会自动生成一个")
     args = ap.parse_args()
+
+    global TOKEN
+    if _is_loopback(args.host):
+        TOKEN = ""                              # 本机回环不用令牌
+    else:
+        TOKEN = args.token or secrets.token_urlsafe(12)
 
     JOBS.mkdir(exist_ok=True)
     for need in ("slidecast.py", "web/studio.html"):
@@ -552,8 +600,14 @@ def main() -> int:
 
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"studio 已启动：http://127.0.0.1:{args.port}")
-    if args.host == "0.0.0.0":
-        print(f"  局域网：http://{lan_ip()}:{args.port}（录音仍需 localhost，见 /record 页说明）")
+    if not _is_loopback(args.host):
+        ip = args.host if args.host != "0.0.0.0" else lan_ip()
+        tail = f"/?t={TOKEN}" if TOKEN else "/"
+        print(f"  局域网：http://{ip}:{args.port}{tail}")
+        if TOKEN:
+            print(f"  令牌：{TOKEN}（也可用 SLIDECAST_TOKEN 固定，或请求头 X-Token）")
+        print("  !! 浏览器只把 localhost 当安全上下文：从这个地址打开，麦克风录音会被浏览器拒绝。")
+        print("     要录音就 ssh -N -L 8770:127.0.0.1:8770 <本机> 走隧道，或用已上传的参考音频。")
     print(f"  已恢复 {n} 个历史任务")
     print("  任务目录：jobs/   Ctrl-C 停止")
     try:

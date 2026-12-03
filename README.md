@@ -61,12 +61,29 @@ uv run python studio_server.py         # 网页版流水线
 3. **出片** —— 进度条 + 实时日志（`== 1/4` … `拍摄完成` 逐行回传），可中止
 4. **成果验收** —— 页内播放 mp4（支持拖进度条）、下载 pptx / srt / deck.json、同配置重跑、删任务
 
-录音用的麦克风是**打开页面那台机器**的；浏览器只对 `localhost` 放行 `getUserMedia`，
-所以在 MacBook 上要先 `ssh -N -L 8770:127.0.0.1:8770 you@<本机>`，再开 `http://localhost:8770`。
+### 从别的机器访问（本机是无头服务器时）
+
+```bash
+SLIDECAST_TOKEN=一个你自己定的口令 uv run python studio_server.py --host 0.0.0.0
+```
+
+- **绑非回环地址时强制令牌**：不给 `--token` / `SLIDECAST_TOKEN` 就当场生成一个并打印。
+  用 `http://<内网IP>:8770/?t=<令牌>` 打开一次，服务会种 cookie，之后页面内的 fetch、
+  `<video>`、下载链接都自动带上，前端不用改。也可以用请求头 `X-Token`。
+- **本机来源免令牌**：`127.0.0.1` 来的请求一律放行（SSH 隧道那头就是 127.0.0.1），
+  所以隧道用法和以前一样，不用带 token。
+- 服务**没有用户系统**，令牌就是全部鉴权；别把它挂到公网，别把令牌贴进聊天记录或截图。
+
+录音用的麦克风是**打开页面那台机器**的；浏览器只对 `localhost` 放行 `getUserMedia`。
+所以：**挑音色、出片、看片、下载**走内网 IP 没问题；**要现场录音**就得
+`ssh -N -L 8770:127.0.0.1:8770 you@<本机>` 后开 `http://localhost:8770`，
+或者在那边浏览器把该地址加进 `unsafely-treat-insecure-origin-as-secure`。
+已经有参考音频（`voices/refs/`）的话，内网 IP 直接选片段就行，不用录音。
 
 | 接口 | 作用 |
 |---|---|
 | `POST /api/upload` | 原始字节 + `X-Filename`，建任务（`jobs/<id>/uploads/`） |
+| `POST /api/url` | `{url}`，语料来自链接：只校验与登记，抓取留到出片时做一次 |
 | `GET  /api/voices` | 预置音色 + 可用克隆参考（含时长/字数/语速） |
 | `POST /api/jobs/<id>/start` | `{engine,voice,minutes,mode}` 或 `{engine:f5,ref,ref_text}` |
 | `GET  /api/jobs/<id>?from=N` | 状态 + 进度 + 增量日志 |

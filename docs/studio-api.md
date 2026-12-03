@@ -57,6 +57,20 @@
 URL 任务没有上传文件：`Job.src` 是 URL 本身，worker 用它当 `slidecast.py run` 的输入
 （`ingest.one()` 认识 http 前缀），`meta.json` 里也记 `src`，重启后照样能恢复。
 
+## 鉴权（只在绑非回环地址时生效）
+
+`--host 0.0.0.0` 时必须有令牌（`--token` / `SLIDECAST_TOKEN`，都没给就 `secrets.token_urlsafe(12)`
+当场生成并打印）。校验顺序：
+
+1. `TOKEN` 为空（绑 `127.0.0.1`）→ 放行
+2. 客户端地址是回环（含 SSH 隧道，源地址 127.0.0.1）→ 放行
+3. `?t=<token>` → 放行并 `Set-Cookie: sc_token=...; HttpOnly; SameSite=Lax; Max-Age=604800`
+4. 请求头 `X-Token: <token>` → 放行
+5. 其余 → 401 `{"error": "需要令牌：..."}`
+
+`_gate()` 在 `do_GET` / `do_POST` 的第一行调用，早于读 body —— 401 时不必消费请求体。
+页面内的 fetch 与 `<video>`、下载链接同源，cookie 自动带上，前端零改动。
+
 ## 状态机
 
 ```
