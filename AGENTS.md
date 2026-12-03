@@ -107,8 +107,11 @@ than skipping.
   under (version, environment).
 - New "must do / must not do" rules go into this file, one rule per line, falsifiable by a diff, each
   with a short reason.
-- **Docs, this file, code comments and docstrings are written in English.** User-facing text stays
-  Chinese: CLI output, error messages, web UI copy, `notes`/narration, prompts and anything a reader of
-  the produced video sees. Mixed-language docs are an invitation to translate the same fact twice.
+- **Docs, this file, code comments and docstrings are written in English.** CLI output stays Chinese —
+  it is what `STAGE_RULES` matches and it is the tool's native voice. `notes`/narration and prompts stay
+  Chinese too.
+- **Every user-visible web string exists in both languages.** Add the key to `web/i18n.js` (zh + en) and
+  keep `i18n.STAGE_LABELS` / error text in sync; a string that only lives in one dictionary shows up as a
+  raw key in the other language. Server messages go through `_err`/`v_err` so `X-Lang` localizes them.
 - A fact may exist in exactly one place: link to that section instead of copying it. This file should
   split past ~120 lines — move paragraph-sized facts into `docs/` and keep only rules and pointers.
