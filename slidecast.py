@@ -42,7 +42,7 @@ def need_slidecast(dep: str, why: str):
     try:
         __import__(dep)
     except ImportError:
-        fail(f"缺依赖 {dep}（{why}）：uv pip install --python .venv/bin/python {why}")
+        fail(f"缺依赖 {dep}（{why}）：先 uv sync；确认 pyproject.toml 里声明了对应包")
 
 
 # ---------------------------------------------------------------- 子命令

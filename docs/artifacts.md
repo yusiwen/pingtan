@@ -4,7 +4,7 @@
 
 ## days/ —— 命令行工作区，一天一集
 
-默认目录 `days/<今天>`（`slidecast.py:workdir()`），`-d` 可覆盖。
+默认目录 `days/<今天>`（`slidecast.py:resolve_day()`），`-d` 可覆盖；相对路径按仓库根解析。
 
 ```
 days/2026-12-03/
