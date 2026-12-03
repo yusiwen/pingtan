@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import queue
 import re
@@ -49,6 +50,9 @@ EDGE_VOICES = [
 
 # CLI 输出 → 进度
 STAGE_RULES = [
+    (re.compile(r"^\s*\[URL\]"), 8, "下载语料"),
+    (re.compile(r"^\s*\[(字幕|音频|视频|ASR)\]"), 12, "处理视频"),
+    (re.compile(r"→ .*source\.md"), 18, "语料就绪"),
     (re.compile(r"== 1/4"), 6, "解析材料"),
     (re.compile(r"== 2/4"), 20, "生成讲稿"),
     (re.compile(r"built .*?: (\d+) slides"), 34, "排版 PPT"),
@@ -60,11 +64,13 @@ STAGE_RULES = [
 
 
 class Job:
-    def __init__(self, jid: str, filename: str, upload: Path):
+    def __init__(self, jid: str, filename: str, upload: Path | None = None,
+                 src: str | None = None):
         self.id = jid
         self.filename = filename
-        self.upload = upload
-        self.dir = upload.parent.parent          # jobs/<id>
+        self.upload = upload                     # None = 语料来自 URL，没有上传文件
+        self.src = src or (str(upload) if upload else "")
+        self.dir = upload.parent.parent if upload else (JOBS / jid)   # jobs/<id>
         self.day = self.dir / "day"
         self.created = time.time()
         self.status = "uploaded"                 # uploaded|queued|running|done|failed|canceled
@@ -111,6 +117,7 @@ def save_meta(job: Job) -> None:
             "id": job.id, "filename": job.filename, "created": job.created,
             "status": job.status, "stage": job.stage, "progress": job.progress,
             "config": job.config, "result": job.result, "error": job.error,
+            "src": job.src,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
         pass
@@ -134,7 +141,7 @@ def worker(job: Job, cfg: dict) -> None:
     配置必须是传入的快照：多个 start 请求同时进来时，读 job.config 会拿到别人的。
     """
     engine = cfg.get("engine", "edge")
-    cmd = [PY, str(HERE / "slidecast.py"), "run", str(job.upload),
+    cmd = [PY, str(HERE / "slidecast.py"), "run", job.src,
            "-d", str(job.day), "--minutes", str(cfg.get("minutes", 3)),
            "--mode", cfg.get("mode", "auto"), "--engine", engine,
            "--title", job.filename.rsplit(".", 1)[0]]
@@ -347,6 +354,9 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         else:
             body = b""
 
+        if p == "/api/url":
+            return self._import_url(body)
+
         if p == "/api/upload":
             name = urllib.parse.unquote(self.headers.get("X-Filename") or "")
             name = Path(name).name
@@ -420,6 +430,40 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
 
         return self._err("not found", 404)
 
+    def _import_url(self, body: bytes):
+        """把公网 URL 建成一个任务。只做校验与登记，抓取留到出片时由流水线做一次。
+
+        这样不会下载两遍（渲染时命中 fetch_url 的缓存），进度也能从流水线输出里读。
+        """
+        import fetch_url
+
+        try:
+            cfg = json.loads(body or b"{}")
+        except json.JSONDecodeError:
+            return self._err("请求体不是合法 JSON")
+        url = str((cfg or {}).get("url") or "").strip()
+        if not url:
+            return self._err("缺少 url")
+        if not url.startswith(("http://", "https://")):
+            return self._err("只支持 http/https 链接")
+        try:
+            fetch_url.check_url(url)          # 内网/协议/解析错误立刻返回，别等到出片
+        except fetch_url.FetchError as e:
+            return self._err(str(e), 400)
+
+        jid = uuid.uuid4().hex[:12]
+        jdir = JOBS / jid
+        (jdir / "uploads").mkdir(parents=True, exist_ok=True)
+        host = urllib.parse.urlparse(url).hostname or "url"
+        jid_name = f"{host}-{hashlib.sha1(url.encode()).hexdigest()[:6]}"
+        job = Job(jid, jid_name, src=url)
+        job.status, job.stage = "uploaded", "待配置"
+        with JOBS_LOCK:
+            JOBS_DB[jid] = job
+        save_meta(job)
+        print(f"  [URL] 新任务 {jid} ← {url[:90]}", file=sys.stderr)
+        return self._json({"job": job.public()})
+
     # ------------------------------------------------------------ DELETE
     def do_DELETE(self):
         m = re.match(r"^/api/jobs/([0-9a-f]{12})$", urllib.parse.urlparse(self.path).path)
@@ -459,9 +503,11 @@ def recover() -> None:
         except json.JSONDecodeError:
             continue
         ups = list((jdir / "uploads").glob("*")) if (jdir / "uploads").is_dir() else []
-        if not ups:
+        src = m.get("src") or ""
+        if not ups and not src.startswith(("http://", "https://")):
             continue
-        job = Job(m["id"], m.get("filename", ups[0].name), ups[0])
+        job = Job(m["id"], m.get("filename", ups[0].name if ups else "url"),
+                  ups[0] if ups else None, src=src or None)
         job.created = m.get("created", job.created)
         job.config = m.get("config") or {}
         if job.video.exists():

@@ -34,6 +34,7 @@
 | 路径 | body | 说明 |
 |---|---|---|
 | `/api/upload` | multipart 或**裸字节** | 流式落盘，**不读进内存**；文件名走 multipart filename 或 `X-Filename`（URL 编码）头；扩展名白名单 `UPLOAD_EXT`；上限 `MAX_UPLOAD = 2GB` |
+| `/api/url` | `{"url": "https://..."}` | 语料来自链接：只做校验（scheme/内网/解析）与登记，**不下载**；返回 `uploaded` 任务。抓取在出片时由流水线做一次，命中 `day/url/<sha1>/` 缓存 |
 | `/api/jobs/<id>/start` | JSON 配置 | 提交渲染；**body 为空 / 非 JSON / engine 不在 edge\|f5\|http 一律 400** |
 | `/api/jobs/<id>/stop` | 空 | 杀子进程，状态 `canceled` |
 
@@ -52,6 +53,9 @@
 ```
 
 `ref` 必须是仓库内路径（解析后校验在 `HERE` 之下），防止借 start 读任意文件。
+
+URL 任务没有上传文件：`Job.src` 是 URL 本身，worker 用它当 `slidecast.py run` 的输入
+（`ingest.one()` 认识 http 前缀），`meta.json` 里也记 `src`，重启后照样能恢复。
 
 ## 状态机
 

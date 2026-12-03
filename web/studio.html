@@ -54,6 +54,9 @@
   input[type=number],select{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
       border-radius:9px;padding:9px 11px;font:inherit;font-size:13.5px}
   input[type=number]{width:78px}
+  #urlInput{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+      border-radius:9px;padding:9px 11px;font:inherit;font-size:13.5px}
+  #urlInput:focus{outline:none;border-color:#3d4553}
   button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);
          background:var(--panel2);color:var(--ink);padding:10px 18px;transition:.15s;font-size:14px}
   button:hover:not(:disabled){border-color:#3d4553;background:#242a35}
@@ -137,6 +140,15 @@
       <div class="hint">PDF / Word / PPT / Markdown / TXT / HTML / CSV / 视频 / 音频，单文件 ≤ 2GB</div>
     </div>
     <input id="file" type="file" style="display:none">
+    <div class="urlin">
+      <div class="hint" style="margin:14px 0 6px">或者贴一个链接（论文 / 文章页 / 视频站）：</div>
+      <div style="display:flex;gap:8px">
+        <input id="urlInput" type="text" placeholder="https://arxiv.org/abs/1706.03762  或  https://www.bilibili.com/video/BV…"
+               autocomplete="off" spellcheck="false">
+        <button id="urlBtn">导入</button>
+      </div>
+      <div class="hint" id="urlStatus" style="margin-top:8px"></div>
+    </div>
     <div id="fileCard" style="display:none"></div>
     <div class="hint" id="upStatus" style="margin-top:10px"></div>
   </section>
@@ -523,6 +535,30 @@ async function upload(file){
   $('#fileCard').innerHTML = `<div class="filecard"><div class="ico">${ext.replace('.','').toUpperCase().slice(0,4)}</div>
       <div><b>${j.job.filename}</b><div class="meta">${fmtSize(j.size)} · 任务 ${j.job.id}</div></div></div>`;
   setStep(2); updateCfgHint(); refreshJobs();
+}
+
+$('#urlBtn').onclick = importUrl;
+$('#urlInput').onkeydown = e => { if (e.key === 'Enter') importUrl(); };
+
+async function importUrl(){
+  const url = ($('#urlInput').value || '').trim();
+  if (!url){ $('#urlStatus').innerHTML='<span class="hint err">先贴一个链接</span>'; return; }
+  $('#urlBtn').disabled = true;
+  $('#urlStatus').textContent = '正在校验链接…';
+  try{
+    const r = await fetch('/api/url', {method:'POST', headers:{'Content-Type':'application/json'},
+                                       body: JSON.stringify({url})});
+    const j = await r.json();
+    if (j.error){ $('#urlStatus').innerHTML='<span class="hint err">'+j.error+'</span>'; return; }
+    $('#urlStatus').textContent = '';
+    state.job = j.job;
+    $('#fileCard').style.display='block';
+    $('#fileCard').innerHTML = `<div class="filecard"><div class="ico">URL</div>
+        <div><b>${j.job.filename}</b><div class="meta">${url.length>60?url.slice(0,60)+'…':url} · 任务 ${j.job.id}</div></div></div>`;
+    setStep(2); updateCfgHint(); refreshJobs();
+  } finally {
+    $('#urlBtn').disabled = false;
+  }
 }
 
 const drop=$('#drop');
