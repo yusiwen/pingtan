@@ -1,0 +1,29 @@
+[project]
+name = "slidecast"
+version = "0.1.0"
+description = "把语料变成带口播和字幕的 PPT 视频：全本地、免费、无 API key"
+readme = "README.md"
+requires-python = ">=3.12"
+
+# 直接依赖。下限 = 本机验证过的版本；具体版本由 uv.lock 固定。
+dependencies = [
+    "python-pptx>=1.0.2",                 # 生成 deck.pptx
+    "python-docx>=1.2.0",                 # 读 docx 语料
+    "pymupdf>=2.2",                       # 读 PDF 语料（含 arXiv）
+    "edge-tts>=7.4.2",                    # 预置音色 TTS
+    "faster-whisper>=1.2.1",              # 本地 ASR（视频转稿、克隆片段对齐）
+    "opencc-python-reimplemented>=0.1.7", # 繁简转换（whisper 默认输出繁体）
+    "numpy>=2.5.5",                       # ASR 音频数组
+    # 以下为 URL 语料预留（见 docs/url-and-arxiv.md），尚未接入 ingest.py
+    "yt-dlp>=2026.11.23",
+    "trafilatura>=2.4.0",
+]
+
+[tool.uv]
+# 这不是要发布的可安装包，只是一组脚本 + 依赖清单
+package = false
+
+# 声音克隆（f5-tts）不在此处：它要 Python 3.11 + CUDA，单独一个环境，
+# 见 README「用我自己的声音」：
+#   uv venv --python 3.11 .venv-tts
+#   uv pip install --python .venv-tts/bin/python f5-tts

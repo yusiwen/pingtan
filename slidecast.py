@@ -133,7 +133,7 @@ def cmd_asr(a) -> int:
 def cmd_doctor(a) -> int:
     ok = True
     rows = []
-    for dep in ("pptx", "edge_tts", "fitz", "faster_whisper", "docx"):
+    for dep in ("pptx", "edge_tts", "pymupdf", "faster_whisper", "docx"):
         try:
             __import__(dep)
             rows.append((f"py:{dep}", "ok"))

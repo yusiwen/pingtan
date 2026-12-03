@@ -19,14 +19,28 @@ cd ~/git/slidecast
 
 ## 安装
 
+依赖用 [uv](https://docs.astral.sh/uv/) 管理：`pyproject.toml` 声明直接依赖，
+`uv.lock` 锁死整棵依赖树（60 个包），换机器 `uv sync` 就是同一套版本。
+
 ```bash
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements.txt
-# 系统依赖：libreoffice(soffice) / poppler(pdftoppm, pdftocairo) / ffmpeg / 中文字体(Noto Sans CJK SC)
-.venv/bin/python slidecast.py doctor    # 逐项自检
+uv sync                                # 建 .venv 并装齐依赖
+uv run python slidecast.py doctor      # 逐项自检
 ```
 
-声音克隆要另装 `f5-tts`（6GB，CUDA 相关），见下面「用我自己的声音」。
+系统依赖（不是 pip 包，得单独装）：
+`libreoffice`(soffice) / `poppler`(pdftoppm) / `ffmpeg` / 中文字体(`Noto Sans CJK SC`)。
+
+日常命令前面加 `uv run` 即可，不用 activate；`uv run python` 等价于 `.venv/bin/python`：
+
+```bash
+uv run python slidecast.py run 材料.pdf --minutes 3
+uv run python studio_server.py         # 网页版流水线
+```
+
+改依赖：编辑 `pyproject.toml` 后 `uv lock && uv sync`；临时加包用 `uv add <pkg>`（会同时更新
+`pyproject.toml` 与 `uv.lock`）。需要纯文本清单时 `uv export --format requirements-txt`。
+
+声音克隆要另装 `f5-tts`（6GB，CUDA 相关、需 Python 3.11），见下面「用我自己的声音」。
 
 ## 一条龙：网页版 studio
 
