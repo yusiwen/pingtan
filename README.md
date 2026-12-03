@@ -17,6 +17,17 @@ cd ~/git/slidecast
 # → days/2026-12-03/out.mp4   1920x1080 / 30fps / 带字幕
 ```
 
+## 安装
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+# 系统依赖：libreoffice(soffice) / poppler(pdftoppm, pdftocairo) / ffmpeg / 中文字体(Noto Sans CJK SC)
+.venv/bin/python slidecast.py doctor    # 逐项自检
+```
+
+声音克隆要另装 `f5-tts`（6GB，CUDA 相关），见下面「用我自己的声音」。
+
 ## 一条龙：网页版 studio
 
 命令行之外还有个网页流水线，把「上传 → 选音色 → 出片 → 看成果」串起来：
@@ -231,6 +242,36 @@ cat /tmp/chk/transcript.txt      # 和这页 notes 对一下：糊了/漏字=参
 
 > **合规**：克隆自己的声音没问题，别克隆同事、讲师或任何第三方录音。公司若明确要求
 > "本人出镜讲解"，合成语音仍属代录——稳妥做法是拿成片当提词器自己录一遍。
+
+## URL 输入（现状：不可用，待实现）
+
+`ingest.py` 目前对 URL 只有一个 6 行的 `urllib` 抓取 + 正则去标签，实测四类输入三崩：
+
+| 输入 | 实测结果 |
+|---|---|
+| PDF 直链（arxiv） | 抓到 1,049,834 字符二进制垃圾，`%PDF-1.5 ... stream` 直接灌进流水线 |
+| YouTube 页 | 330 字符，全是 `About Press Copyright`，零正文（JS 渲染） |
+| B 站页 | 23,056 字节 gzip 未解码 → 乱码（连 `Content-Encoding` 都没处理） |
+| 静态博客 | 19,500 字符 / 8,078 中文 / 1,210 处空行，侧边栏几十篇文章标题全混进来 |
+
+换成 `trafilatura` 抽正文后同样一页是 6,038 字符 / 4,065 中文 / 0 空行。
+
+视频站能力实测（`yt-dlp 2026.11.23`）：**B 站匿名可用**（元数据+格式列表正常，字幕多为空，
+有 CC/AI 字幕的需登录 cookie）；**YouTube 直接 `Sign in to confirm you're not a bot`**，
+必须给 cookies 才能取元数据/字幕/音频。
+
+计划的分流设计（未实现）：
+
+```
+URL → 安全闸门（只放行 http(s)，拒绝内网/回环/169.254.169.254，跳转后重验，≤2GB，≤120s）
+    → 探测 Content-Type + 域名表
+      A 文档直链 → 下载 → 复用 from_pdf/from_docx/from_pptx
+      B 视频站   → yt-dlp 人工字幕 > 自动字幕 > 下音频走 ASR
+      C 普通网页 → trafilatura 抽正文，<200 字回退 readability，再不行报错
+      D 登录墙/SPA → 明确报错，引导贴 PDF 或纯文本（不硬爬）
+```
+
+缓存按 `sha1(URL)` 落 `cache/url/`，进度要单独上报下载/转写百分比。
 
 ## 常用参数
 

@@ -1,0 +1,17 @@
+# slidecast 运行时依赖（主体流水线）
+# 安装：uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+#
+# 另有独立环境跑声音克隆（体积大、CUDA 相关，单独一个 venv）：
+#   uv venv --python 3.11 .venv-tts
+#   uv pip install --python .venv-tts/bin/python f5-tts
+
+python-pptx==1.0.2
+edge-tts==7.4.2
+python-docx==1.2.0
+pymupdf==2.2
+opencc-python-reimplemented==0.1.7
+faster-whisper==1.2.1
+
+# URL 输入用（暂未接入 ingest.py，见 README「URL 输入」一节的设计）
+yt-dlp==2026.11.23
+trafilatura==2.4.0
