@@ -44,7 +44,7 @@ def lan_ip() -> str:
 
 
 class Handler(VoiceAPI, BaseHTTPRequestHandler):
-    server_version = "slidecast-recorder/1.1"
+    server_version = "pingtan-recorder/1.1"
 
     def log_message(self, format, *args):  # noqa: A002
         if str(args[1] if len(args) > 1 else "").startswith(("4", "5")):

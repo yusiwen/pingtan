@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""slidecast studio: the end-to-end web pipeline.
+"""pingtan studio: the end-to-end web pipeline.
 
     upload material (pdf/docx/pptx/md/txt/video/audio/web page) -> pick a voice (built-in or clone your own)
     -> render (PPT + narration + subs -> 1080p mp4) -> watch it online, download pptx/srt
@@ -8,7 +8,7 @@
     .venv/bin/python studio_server.py --port 8770
 
 Job directory: jobs/<name>/ (gitignored); each job is one full run and they do not interfere.
-`jobs/` is shared with the CLI: `slidecast.py run` writes the same meta.json, so a terminal run shows up
+`jobs/` is shared with the CLI: `pingtan.py run` writes the same meta.json, so a terminal run shows up
 here with live progress and can be rerun or deleted from the page. See jobmeta.py for the contract.
 Only one render runs at a time (f5 and ffmpeg are both resource hogs); the rest queue up.
 """
@@ -64,7 +64,7 @@ class Job:
                  src: str | None = None, kind: str = "web", job_dir: Path | None = None,
                  day_rel: str = "day", inputs: list[str] | None = None):
         self.id = jid
-        self.kind = kind                         # web = created here, cli = created by `slidecast.py run`
+        self.kind = kind                         # web = created here, cli = created by `pingtan.py run`
         self.filename = filename
         self.upload = upload                     # None = 语料来自 URL 或命令行，没有上传文件
         self.inputs = list(inputs or [])         # cli 任务保留原始输入路径，供页面重跑
@@ -121,7 +121,9 @@ def save_meta(job: Job) -> None:
         "id": job.id, "kind": job.kind, "filename": job.filename, "created": job.created,
         "status": job.status, "stage": job.stage, "progress": job.progress,
         "config": job.config, "result": job.result, "error": job.error,
-        "src": job.src, "inputs": job.inputs, "day": day_rel,
+        "src": job.src, "day": day_rel,
+        # `inputs` is deliberately absent: a CLI run owns it, and write_meta merges, so the server can
+        # never clobber the input list it did not create (a stale copy used to overwrite a fixed path).
     })
 
 
@@ -144,6 +146,8 @@ def refresh_from_meta(job: Job) -> None:
     job.error = m.get("error", job.error)
     job.config = m.get("config", job.config)
     job.result = m.get("result", job.result)
+    # the CLI owns the input list too: a moved corpus must not leave a stale path to rerun from
+    job.inputs = [str(x) for x in (m.get("inputs") or job.inputs)]
 
 
 def push(job: Job, line: str) -> None:
@@ -159,7 +163,7 @@ def push(job: Job, line: str) -> None:
 
 
 def worker(job: Job, cfg: dict) -> None:
-    """Build the slidecast command line from a config snapshot, then update state when it finishes.
+    """Build the pingtan command line from a config snapshot, then update state when it finishes.
 
     The config must be the snapshot passed in: with several start requests at once, reading job.config picks up someone else's.
     """
@@ -170,7 +174,7 @@ def worker(job: Job, cfg: dict) -> None:
         job.error = "这个任务没有可用的输入文件或链接（命令行任务的原始文件可能已被移动或删除）"
         save_meta(job)
         return
-    cmd = [PY, str(HERE / "slidecast.py"), "run", *sources,
+    cmd = [PY, str(HERE / "pingtan.py"), "run", *sources,
            "-d", str(job.day), "--minutes", str(cfg.get("minutes", 3)),
            "--mode", cfg.get("mode", "auto"), "--engine", engine,
            "--title", job.filename.rsplit(".", 1)[0]]
@@ -266,7 +270,7 @@ def _is_loopback(host: str) -> bool:
 
 
 class Handler(VoiceAPI, BaseHTTPRequestHandler):
-    server_version = "slidecast-studio/1.0"
+    server_version = "pingtan-studio/1.0"
     timeout = 60                     # 客户端半路消失时别把线程卡死
 
     def log_message(self, format, *args):  # noqa: A002
@@ -634,7 +638,7 @@ _LAST_SCAN = 0.0
 
 
 def scan_new_jobs(interval: float = 1.5) -> None:
-    """Adopt job directories that appeared after startup -- typically `slidecast.py run` in a terminal.
+    """Adopt job directories that appeared after startup -- typically `pingtan.py run` in a terminal.
 
     Throttled: the sidebar polls every few seconds and a scan is one directory listing plus a few small
     meta.json reads. Directories that disappeared are dropped, so deleting a run in the terminal does not
@@ -672,7 +676,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8770)
-    ap.add_argument("--token", default=os.environ.get("SLIDECAST_TOKEN", ""),
+    ap.add_argument("--token", default=os.environ.get("PINGTAN_TOKEN", ""),
                     help="绑非回环地址时的访问令牌；不给会自动生成一个")
     args = ap.parse_args()
 
@@ -683,7 +687,7 @@ def main() -> int:
         TOKEN = args.token or secrets.token_urlsafe(12)
 
     JOBS.mkdir(exist_ok=True)
-    for need in ("slidecast.py", "web/studio.html"):
+    for need in ("pingtan.py", "web/studio.html"):
         if not (HERE / need).exists():
             print(f"!! 缺 {need}", file=sys.stderr)
     recover()
@@ -699,7 +703,7 @@ def main() -> int:
         print(f"  局域网：http://{ip}:{args.port}{tail}")
         print(f"  本机：  http://127.0.0.1:{args.port}（源地址是回环，免令牌）")
         if TOKEN:
-            print(f"  令牌：{TOKEN}（也可用 SLIDECAST_TOKEN 固定，或请求头 X-Token）")
+            print(f"  令牌：{TOKEN}（也可用 PINGTAN_TOKEN 固定，或请求头 X-Token）")
         print("  !! 浏览器只把 localhost 当安全上下文：从这个地址打开，麦克风录音会被浏览器拒绝。")
         print("     要录音就 ssh -N -L 8770:127.0.0.1:8770 <本机> 走隧道，或用已上传的参考音频。")
     print(f"  已恢复 {n} 个历史任务")

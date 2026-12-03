@@ -1,5 +1,5 @@
 [project]
-name = "slidecast"
+name = "pingtan"
 version = "0.1.0"
 description = "把语料变成带口播和字幕的 PPT 视频：全本地、免费、无 API key"
 readme = "README.md"

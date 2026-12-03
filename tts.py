@@ -143,7 +143,7 @@ def describe(engine: str) -> str:
         ok, why = f5_available()
         return "F5-TTS 本地克隆" + ("" if ok else f"（未就绪：{why}）")
     if engine == "http":
-        return f"远程克隆服务 {os.getenv('SLIDECAST_TTS_URL', '(--tts-url)')}"
+        return f"远程克隆服务 {os.getenv('PINGTAN_TTS_URL', '(--tts-url)')}"
     return engine
 
 

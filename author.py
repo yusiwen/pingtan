@@ -8,7 +8,7 @@ Three modes:
 
 LLM backends (probed in order):
   OPENAI_API_KEY + OPENAI_BASE_URL    (DeepSeek / Moonshot / local vLLM all go here)
-  OLLAMA_HOST + SLIDECAST_OLLAMA_MODEL (defaults: http://localhost:11434 + qwen3:8b)
+  OLLAMA_HOST + PINGTAN_OLLAMA_MODEL (defaults: http://localhost:11434 + qwen3:8b)
 """
 from __future__ import annotations
 
@@ -50,15 +50,15 @@ JSON 结构：
 
 # ---------------------------------------------------------------- LLM backends
 def backend() -> tuple[str, dict] | None:
-    key = os.getenv("OPENAI_API_KEY") or os.getenv("SLIDECAST_API_KEY")
+    key = os.getenv("OPENAI_API_KEY") or os.getenv("PINGTAN_API_KEY")
     if key:
         return "openai", {
             "key": key,
             "base": (os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/"),
-            "model": os.getenv("SLIDECAST_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini",
+            "model": os.getenv("PINGTAN_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini",
         }
     host = os.getenv("OLLAMA_HOST") or "http://localhost:11434"
-    model = os.getenv("SLIDECAST_OLLAMA_MODEL")
+    model = os.getenv("PINGTAN_OLLAMA_MODEL")
     if model:
         return "ollama", {"base": host.rstrip("/"), "model": model}
     try:  # 本地 ollama 有没有能对话的模型
@@ -325,7 +325,7 @@ def main() -> int:
     be = backend() if args.mode in ("auto", "llm") else None
     if args.mode == "llm" and be is None:
         print("没找到 LLM 后端：设 OPENAI_API_KEY/OPENAI_BASE_URL，"
-              "或 export SLIDECAST_OLLAMA_MODEL=qwen3:8b", file=sys.stderr)
+              "或 export PINGTAN_OLLAMA_MODEL=qwen3:8b", file=sys.stderr)
         Path(args.out + ".prompt.md").write_text(prompt, encoding="utf-8")
         print(f"已写出提示词 {args.out}.prompt.md（可直接喂给 Hermes）", file=sys.stderr)
         return 2

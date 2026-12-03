@@ -77,7 +77,7 @@ def write_meta(job_dir: Path, data: dict) -> None:
     """Merge into the existing meta.json and replace it atomically.
 
     Merging matters: the CLI and the service both write this file for the same job (the service spawns
-    `slidecast.py run`, which then reports its own progress). An overwrite would drop `inputs`/`kind`.
+    `pingtan.py run`, which then reports its own progress). An overwrite would drop `inputs`/`kind`.
     """
     merged = {**read_meta(job_dir), **data}
     tmp = job_dir / f".{META}.tmp"

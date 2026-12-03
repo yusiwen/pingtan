@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""slidecast — materials/video -> PPT -> narrated presentation video.
+"""pingtan — materials/video -> PPT -> narrated presentation video.
 
-    slidecast.py run materials/ rec.mp4          # one command from source material to out.mp4
-    slidecast.py ingest materials/               # extract text only   (same workspace, no -d needed)
-    slidecast.py author --minutes 5              # text -> deck.json
-    slidecast.py build  --voice zh-CN-YunxiNeural
-    slidecast.py asr rec.mp4 --model small       # transcript only
-    slidecast.py doctor                          # environment self-check
+    pingtan.py run materials/ rec.mp4          # one command from source material to out.mp4
+    pingtan.py ingest materials/               # extract text only   (same workspace, no -d needed)
+    pingtan.py author --minutes 5              # text -> deck.json
+    pingtan.py build  --voice zh-CN-YunxiNeural
+    pingtan.py asr rec.mp4 --model small       # transcript only
+    pingtan.py doctor                          # environment self-check
 
 The default workspace is `jobs/<today>/day/`, which is what the web service lists: a run started in a
 terminal appears in the page with live progress (both sides write the same meta.json, see jobmeta.py).
@@ -64,7 +64,7 @@ def resolve_day(d: str | None) -> Path:
     return JOBS / dt.date.today().isoformat() / "day"
 
 
-def need_slidecast(dep: str, why: str):
+def need_pingtan(dep: str, why: str):
     try:
         __import__(dep)
     except ImportError:
@@ -169,7 +169,7 @@ def cmd_author(a) -> int:
     day = resolve_day(a.day)
     source = day / "source.md"
     if not source.exists():
-        fail(f"缺 {source} —— 先跑 slidecast.py ingest")
+        fail(f"缺 {source} —— 先跑 pingtan.py ingest")
     cmd = [PY, str(HERE / "author.py"), str(source), "-o", str(day / "deck.json"),
            "--mode", a.mode, "--minutes", str(a.minutes)]
     if a.title:
@@ -200,7 +200,7 @@ def cmd_build(a) -> int:
     day = resolve_day(a.day)
     deck, pptx = day / "deck.json", day / "deck.pptx"
     if not deck.exists():
-        fail(f"缺 {deck} —— 先跑 slidecast.py author")
+        fail(f"缺 {deck} —— 先跑 pingtan.py author")
     if run([PY, str(HERE / "make_deck.py"), str(deck), "-o", str(pptx)]) != 0:
         return 1
     if not a.skip_voice:
@@ -279,7 +279,7 @@ def cmd_doctor(a) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(prog="slidecast", description="材料/视频 → PPT → 口播视频")
+    ap = argparse.ArgumentParser(prog="pingtan", description="材料/视频 → PPT → 口播视频")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p, need_day=True):

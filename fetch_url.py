@@ -12,7 +12,7 @@ Safety rules (overridable by env vars; nothing is allowlisted by default):
 - resolve DNS, then reject loopback / private / link-local / reserved addresses (SSRF protection)
 - re-validate after every 3xx hop, at most 5 hops
 - 2GB per file, 120s overall timeout
-- `SLIDECAST_URL_ALLOW=example.com,*.corp.local` allowlists specific hosts (internal wiki etc.)
+- `PINGTAN_URL_ALLOW=example.com,*.corp.local` allowlists specific hosts (internal wiki etc.)
 """
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ import zlib
 from pathlib import Path
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-MAX_BYTES = int(os.environ.get("SLIDECAST_URL_MAX_MB", "2048")) * 1024 * 1024
-TIMEOUT = float(os.environ.get("SLIDECAST_URL_TIMEOUT", "120"))
+MAX_BYTES = int(os.environ.get("PINGTAN_URL_MAX_MB", "2048")) * 1024 * 1024
+TIMEOUT = float(os.environ.get("PINGTAN_URL_TIMEOUT", "120"))
 MAX_HOPS = 5
 
 CTYPE_EXT = {
@@ -65,7 +65,7 @@ class FetchError(RuntimeError):
 
 # --------------------------------------------------------------- safety gate
 def _allow_patterns() -> list[str]:
-    raw = os.environ.get("SLIDECAST_URL_ALLOW", "")
+    raw = os.environ.get("PINGTAN_URL_ALLOW", "")
     return [p.strip().lower() for p in raw.split(",") if p.strip()]
 
 
@@ -126,7 +126,7 @@ def check_url(url: str) -> str:
     if bad:
         raise FetchError(
             f"拒绝访问内网地址：{host} → {', '.join(sorted(bad)[:3])}。"
-            f"若这是你自己的内网站点，把域名加进环境变量 SLIDECAST_URL_ALLOW")
+            f"若这是你自己的内网站点，把域名加进环境变量 PINGTAN_URL_ALLOW")
     return url.strip()
 
 

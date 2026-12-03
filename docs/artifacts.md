@@ -6,7 +6,7 @@ a reference `deck.json` only, never a workspace.
 
 ## jobs/ — one directory per job (CLI and web alike)
 
-`slidecast.py run` defaults to `jobs/<today>/day/`; the service creates `jobs/<12 hex>/day/`. Both write
+`pingtan.py run` defaults to `jobs/<today>/day/`; the service creates `jobs/<12 hex>/day/`. Both write
 the same `meta.json` (contract in `jobmeta.py`), which is what makes a terminal run show up in the web
 sidebar with live progress and be rerunnable/deletable there. `-d <dir>` still points the pipeline at any
 directory: such a run writes no `meta.json` and stays out of the page.
@@ -39,7 +39,7 @@ jobs/<name>/            # <name> = 12 hex chars (web) or a readable slug like 20
 | Field | Meaning |
 |---|---|
 | `id` | 12 hex chars. Routes only accept this shape (`/api/jobs/<id>/<file>`), so a readable directory name never reaches the file server as a path |
-| `kind` | `cli` (`slidecast.py run`) or `web` (upload / URL import) |
+| `kind` | `cli` (`pingtan.py run`) or `web` (upload / URL import) |
 | `status` | `uploaded` / `queued` / `running` / `done` / `failed` / `canceled`; `interrupted` exists only after a service restart |
 | `stage`, `progress` | Chinese stage label + percent; both sides advance them from `jobmeta.STAGE_RULES`, so a CLI run's bar is real, not a 0→100 jump |
 | `config` | render settings (`engine`, `voice`/`ref`, `minutes`, `mode`, …) reused verbatim for a one-click rerun |
@@ -62,11 +62,11 @@ Writer/reader map for the pipeline artifacts:
 | `build/audio/*.mp3`, `timing.json`, `subs.srt` | `make_voice.py` | `make_video.py` |
 | `build/pdf`, `build/png`, `build/video`, `frames/` | `make_video.py` | itself |
 | `out.mp4` | `make_video.py` | humans |
-| `meta.json` | `slidecast.py` (CLI) / `studio_server.py` (service) | both, and the sidebar |
+| `meta.json` | `pingtan.py` (CLI) / `studio_server.py` (service) | both, and the sidebar |
 
 `samples/` is the only sample under version control, with exactly two files: `deck.json` (a complete,
 hand-checked deck) and `text-课程文案.md` (its source corpus). Use the corpus as an input
-(`slidecast.py run samples/text-课程文案.md`); the output lands in `jobs/` like any other run.
+(`pingtan.py run samples/text-课程文案.md`); the output lands in `jobs/` like any other run.
 
 ## voices/ — voice assets (shared by CLI and web)
 

@@ -1,4 +1,4 @@
-/* Bilingual UI for slidecast studio / recorder.
+/* Bilingual UI for pingtan studio / recorder.
  *
  * Loaded before the page scripts. Static markup carries data-i18n / data-i18n-ph /
  * data-i18n-title; dynamic strings call I18N.t() and pages re-render on the
@@ -14,7 +14,7 @@
   var DICT = {
     zh: {
       /* ---- shared */
-      'app.title': 'slidecast studio · 语料 → PPT → 讲解视频',
+      'app.title': 'pingtan studio · 语料 → PPT → 讲解视频',
       'app.sub': '上传语料 → 选音色（可用自己的声音）→ 出片 → 在线看成果',
       'common.job': '任务',
       'common.examples': '论文 / 文章页 / 视频站',
@@ -200,7 +200,7 @@
 
     en: {
       /* ---- shared */
-      'app.title': 'slidecast studio · corpus → PPT → narrated video',
+      'app.title': 'pingtan studio · corpus → PPT → narrated video',
       'app.sub': 'Upload material → pick a voice (your own works too) → render → review online',
       'common.job': 'job',
       'common.examples': 'papers / articles / video sites',

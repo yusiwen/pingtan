@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>slidecast recorder</title>
+<title>pingtan recorder</title>
 <style>
   :root{
     --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
@@ -342,7 +342,7 @@ async function acceptClip(name, sample){
   if(j.error){ alert(j.error); return; }
   $('#acceptBtn').disabled = true;
   $('#nextBox').style.display = 'block';
-  $('#nextCmd').textContent = 'cd ~/git/slidecast\n.venv/bin/python slidecast.py run material.pdf --minutes 3 ' + j.cmd;
+  $('#nextCmd').textContent = 'cd ~/git/pingtan\n.venv/bin/python pingtan.py run material.pdf --minutes 3 ' + j.cmd;
   $('#nextBox').scrollIntoView({behavior:'smooth', block:'nearest'});
 }
 
@@ -353,7 +353,7 @@ async function restore(){
   }
   if(j.choice){
     $('#nextBox').style.display='block';
-    $('#nextCmd').textContent = 'cd ~/git/slidecast\n.venv/bin/python slidecast.py run material.pdf --minutes 3 ' + j.choice.cmd;
+    $('#nextCmd').textContent = 'cd ~/git/pingtan\n.venv/bin/python pingtan.py run material.pdf --minutes 3 ' + j.choice.cmd;
   }
 }
 

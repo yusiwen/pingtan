@@ -1,19 +1,24 @@
-# slidecast · material/video → PPT → narrated presentation video
+# pingtan · material/video → PPT → narrated presentation video
+
+Named after 评弹 (píngtán), the Suzhou art of one performer holding a room while telling a long story
+aloud: that is the job description here. A run reads your material, writes the narration, speaks it and
+assembles the video. The voice is synthesized, not recorded — see the risk notes before showing it to
+anyone.
 
 One command to a finished video. It eats two kinds of input: **course material (pdf/docx/pptx/md/web page)** and **existing video/audio (transcribed through ASR)**.
 Fully local and free: LibreOffice + pdftoppm + ffmpeg + edge-tts + faster-whisper, no API keys.
 
 ```bash
-cd ~/git/slidecast
+cd ~/git/pingtan
 
 # material → video (3 minutes)
-.venv/bin/python slidecast.py run lecture3.pdf --minutes 3
+.venv/bin/python pingtan.py run lecture3.pdf --minutes 3
 
 # video → new video (transcribe what the original said, then re-lay-out and re-narrate)
-.venv/bin/python slidecast.py run screen-recording.mp4 --minutes 3 --asr-model small
+.venv/bin/python pingtan.py run screen-recording.mp4 --minutes 3 --asr-model small
 
 # feed both: material + recording as one corpus
-.venv/bin/python slidecast.py run materials/ screen-recording.mp4
+.venv/bin/python pingtan.py run materials/ screen-recording.mp4
 # → jobs/<today>/day/out.mp4   1920x1080 / 30fps / subtitled
 # …and the same run appears in the web page (both write jobs/<name>/meta.json)
 ```
@@ -25,7 +30,7 @@ dependencies, `uv.lock` pins the whole tree (60 packages), so `uv sync` gives th
 
 ```bash
 uv sync                                # create .venv and install everything
-uv run python slidecast.py doctor      # item-by-item self-check
+uv run python pingtan.py doctor      # item-by-item self-check
 ```
 
 System dependencies (not pip packages, install them separately):
@@ -34,7 +39,7 @@ System dependencies (not pip packages, install them separately):
 Prefix everyday commands with `uv run`; no need to activate. `uv run python` is `.venv/bin/python`:
 
 ```bash
-uv run python slidecast.py run material.pdf --minutes 3
+uv run python pingtan.py run material.pdf --minutes 3
 uv run python studio_server.py         # web pipeline
 ```
 
@@ -72,10 +77,10 @@ Four steps, never leaving the page:
 ### Reaching it from another machine (headless server)
 
 ```bash
-SLIDECAST_TOKEN=some-passphrase-of-yours uv run python studio_server.py --host 0.0.0.0
+PINGTAN_TOKEN=some-passphrase-of-yours uv run python studio_server.py --host 0.0.0.0
 ```
 
-- **A token is mandatory when binding to a non-loopback address**: without `--token` / `SLIDECAST_TOKEN`
+- **A token is mandatory when binding to a non-loopback address**: without `--token` / `PINGTAN_TOKEN`
   one is generated on the spot and printed. Open `http://<lan-ip>:8770/?t=<token>` once and the service
   plants a cookie, after which the page's fetch calls, `<video>` and download links carry it automatically.
   The `X-Token` header works too.
@@ -118,7 +123,7 @@ any input ──ingest.py──> source.md ──author.py──> deck.json ─�
 
 | File | Purpose |
 |---|---|
-| `slidecast.py` | CLI entry: `run` / `ingest` / `author` / `build` / `asr` / `doctor` |
+| `pingtan.py` | CLI entry: `run` / `ingest` / `author` / `build` / `asr` / `doctor` |
 | `ingest.py` | any input → `source.md` (pdf/docx/pptx/md/html/URL/**video audio**) |
 | `transcribe.py` | video/audio → transcript (local faster-whisper, with timeline + SRT) |
 | `author.py` | `source.md` → `deck.json` (LLM rewrite / rule-based split) |
@@ -147,13 +152,13 @@ LLM backends are probed in order, configured by environment variables:
 # OpenAI-compatible (DeepSeek / Moonshot / local vLLM / ollama's /v1 all work)
 export OPENAI_API_KEY=sk-xxx
 export OPENAI_BASE_URL=https://api.deepseek.com/v1
-export SLIDECAST_MODEL=deepseek-chat
+export PINGTAN_MODEL=deepseek-chat
 
 # or a local ollama (pull a chat model first)
-export SLIDECAST_OLLAMA_MODEL=qwen3:8b
+export PINGTAN_OLLAMA_MODEL=qwen3:8b
 
 # neither? export the prompt and feed it to Hermes / any model yourself
-.venv/bin/python slidecast.py author -d jobs/my-episode/day --dry-run   # → deck.json.prompt.md
+.venv/bin/python pingtan.py author -d jobs/my-episode/day --dry-run   # → deck.json.prompt.md
 ```
 
 **`--asr-model`: how big a model transcribes the video**
@@ -242,7 +247,7 @@ on 127.0.0.1 by default — reach it from another machine through an SSH tunnel,
 #    → voices/refs/clip01.wav + clip01.txt ... and it tells you which clip to use
 
 # 4. render with the cloned voice
-.venv/bin/python slidecast.py run material.pdf --minutes 3 \
+.venv/bin/python pingtan.py run material.pdf --minutes 3 \
     --engine f5 --ref voices/refs/clip01.wav --ref-text-file voices/refs/clip01.txt
 ```
 
@@ -274,7 +279,7 @@ uv pip install --python .venv-tts/bin/python f5-tts
 
 ```bash
 # on the GPT-SoVITS side: python api_v2.py -a 127.0.0.1 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml
-.venv/bin/python slidecast.py run material.pdf --engine http \
+.venv/bin/python pingtan.py run material.pdf --engine http \
     --tts-url http://127.0.0.1:9880 --ref voices/me.wav --ref-text-file voices/ref.txt
 ```
 
@@ -317,7 +322,7 @@ metadata endpoint `169.254.169.254`), **every 302 is re-validated**; 2GB per fil
 sites go on the allowlist:
 
 ```bash
-SLIDECAST_URL_ALLOW=wiki.corp.local,198.51.100.50 uv run python ingest.py http://wiki.corp.local/page
+PINGTAN_URL_ALLOW=wiki.corp.local,198.51.100.50 uv run python ingest.py http://wiki.corp.local/page
 ```
 
 **YouTube needs cookies**: `Sign in to confirm you're not a bot`. Drop the exported cookies.txt into
@@ -338,7 +343,7 @@ arXiv authoring) live in [`docs/url-and-arxiv.md`](docs/url-and-arxiv.md); pitfa
 --skip-voice                   # re-lay-out only, reuse existing audio
 --pip my-photo.png             # corner inset (see the risk notes)
 -d jobs/my-episode/day         # work directory, defaults to jobs/<today>/day
-.venv/bin/python slidecast.py doctor    # environment self-check
+.venv/bin/python pingtan.py doctor    # environment self-check
 ```
 
 ## Directory layout

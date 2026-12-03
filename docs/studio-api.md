@@ -57,7 +57,7 @@ Dispatch order: `VoiceAPI` first (`v_get`/`v_post`), then this process's own bra
 cannot be used to read arbitrary files.
 
 URL jobs have no uploaded file: `Job.src` is the URL itself and the worker passes it to
-`slidecast.py run` (`ingest.one()` understands the http prefix). `meta.json` records `src` as well, so a
+`pingtan.py run` (`ingest.one()` understands the http prefix). `meta.json` records `src` as well, so a
 restart recovers these jobs too.
 
 ## Language (`X-Lang`)
@@ -78,7 +78,7 @@ voice. The dictionary lives in `web/i18n.js` (UI copy) and `i18n.py` (server mes
 
 ## Auth (only active when bound to a non-loopback address)
 
-With `--host 0.0.0.0` a token becomes mandatory (`--token` / `SLIDECAST_TOKEN`; when neither is supplied,
+With `--host 0.0.0.0` a token becomes mandatory (`--token` / `PINGTAN_TOKEN`; when neither is supplied,
 `secrets.token_urlsafe(12)` generates one on the spot and prints it). Check order:
 
 1. `TOKEN` is empty (bound to `127.0.0.1`) → allow
@@ -123,11 +123,11 @@ intact, the page can offer a one-click rerun with identical settings.
 
 ## CLI jobs on the same page (`kind`)
 
-`slidecast.py run` writes the same `jobs/<name>/meta.json`, so a terminal run is a first-class job:
+`pingtan.py run` writes the same `jobs/<name>/meta.json`, so a terminal run is a first-class job:
 
 | Step | Where |
 |---|---|
-| `kind: "cli"`, `inputs: [absolute paths]` | written by `slidecast.py`; lets the page rerun a terminal run |
+| `kind: "cli"`, `inputs: [absolute paths]` | written by `pingtan.py`; lets the page rerun a terminal run |
 | discovery of a run started **after** boot | `scan_new_jobs()`, throttled to 1.5s, called from `/api/jobs`; disappearing directories are dropped |
 | live progress of a run this process did not spawn | `refresh_from_meta()` reads `meta.json` on every poll |
 | rerun / delete from the page | identical to a web job; `worker()` passes `job.inputs` when present |
