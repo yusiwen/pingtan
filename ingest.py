@@ -97,9 +97,17 @@ def from_media(p: Path, model: str, workdir: Path) -> str:
     r = subprocess.run(
         [sys.executable, str(Path(__file__).with_name("transcribe.py")), str(p),
          "--model", model, "--outdir", str(out)],
+        stdout=sys.stdout, stderr=subprocess.PIPE, text=True,
     )
     if r.returncode != 0:
-        raise RuntimeError(f"转写失败: {p.name}")
+        # 把 transcribe.py 的 "!! 原因" 带上去，别只留一个文件名
+        tail = [ln.strip() for ln in (r.stderr or "").splitlines() if ln.strip()]
+        why = next((ln.lstrip("! ").strip() for ln in reversed(tail)
+                    if ln.startswith("!!")), "")
+        if why:                       # 已经有可读原因，就别把 stderr 再抖一遍
+            raise RuntimeError(f"转写失败：{why}")
+        sys.stderr.write(r.stderr or "")
+        raise RuntimeError("转写失败（见上面的日志）")
     import json
 
     segs = json.loads((out / "transcript.json").read_text(encoding="utf-8"))

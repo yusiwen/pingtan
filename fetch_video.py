@@ -197,8 +197,10 @@ def from_video_url(url: str, model: str, workdir: Path) -> str:
         from ingest import from_media      # 延迟导入：ingest 反过来依赖本模块
         try:
             text = from_media(audio, model, wd)
+        except RuntimeError as e:      # ingest 已经给了可读原因，别套娃
+            raise VideoError(str(e)) from e
         except Exception as e:  # noqa: BLE001
-            raise VideoError(f"音频已下载（{audio.name}）但转写失败：{e}") from e
+            raise VideoError(f"音频已下载（{audio.name}）但转写出错：{e}") from e
         how = f"音频 ASR（{model}）"
         header += "，无可用字幕"
     print(f"  [视频] {title[:40]} · {len(text)} 字 · 来源={how}", file=sys.stderr)
