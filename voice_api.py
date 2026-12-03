@@ -11,6 +11,7 @@ The host needs no helpers -- responses, Range and error handling all live here.
 from __future__ import annotations
 
 import hashlib
+import i18n
 import json
 import re
 import shutil
@@ -138,7 +139,15 @@ class VoiceAPI(_Base):
         self.v_send(code, json.dumps(obj, ensure_ascii=False).encode(),
                     "application/json; charset=utf-8")
 
+    def v_lang(self) -> str:
+        """Browser language; the host may override. Falls back to zh."""
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        return i18n.normalize_lang((q.get("lang") or [None])[0],
+                                   self.headers.get(i18n.LANG_HEADER))
+
     def v_err(self, msg: str, code: int = 400):
+        if self.v_lang() == "en":
+            return self.v_json({"error": i18n.to_en(msg), "error_zh": msg}, code)
         self.v_json({"error": msg}, code)
 
     def serv_file(self, path: Path, ctype: str):

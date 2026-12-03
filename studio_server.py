@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import i18n
 import os
 import secrets
 import queue
@@ -43,11 +44,11 @@ SCRIPT = VOICES / "ref.txt"
 
 # built-in voices (edge-tts, free, no model)
 EDGE_VOICES = [
-    ("zh-CN-YunxiNeural", "云希 · 年轻男声，偏轻快"),
-    ("zh-CN-YunjianNeural", "云健 · 男声，播报感强"),
-    ("zh-CN-YunyangNeural", "云扬 · 男声，新闻播报"),
-    ("zh-CN-XiaoxiaoNeural", "晓晓 · 女声，自然"),
-    ("zh-CN-XiaoyiNeural", "晓伊 · 女声，偏年轻"),
+    ("zh-CN-YunxiNeural", "云希 · 年轻男声，偏轻快", "Yunxi · young male, light and quick"),
+    ("zh-CN-YunjianNeural", "云健 · 男声，播报感强", "Yunjian · male, strong broadcast tone"),
+    ("zh-CN-YunyangNeural", "云扬 · 男声，新闻播报", "Yunyang · male, newsreader"),
+    ("zh-CN-XiaoxiaoNeural", "晓晓 · 女声，自然", "Xiaoxiao · female, natural"),
+    ("zh-CN-XiaoyiNeural", "晓伊 · 女声，偏年轻", "Xiaoyi · female, youthful"),
 ]
 
 # CLI output -> progress
@@ -92,6 +93,7 @@ class Job:
         d = {
             "id": self.id, "filename": self.filename, "status": self.status,
             "progress": self.progress, "stage": self.stage, "error": self.error,
+            "stage_key": i18n.stage_key_for(self.stage),
             "config": self.config, "created": self.created,
             "log": self.log[log_from:], "log_total": len(self.log),
             "result": self.result,
@@ -218,7 +220,8 @@ def list_voices() -> dict:
         best = max(refs, key=lambda c: (min(c["rate"], 4.6), c["chars"]))
         for c in refs:
             c["recommended"] = c["name"] == best["name"]
-    return {"edge": [{"id": i, "label": l} for i, l in EDGE_VOICES],
+    return {"edge": [{"id": i, "label": l, "label_zh": l, "label_en": e}
+                     for i, l, e in EDGE_VOICES],
             "clone_refs": refs,
             "script": SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else "",
             "has_choice": (VOICES / "CHOICE.json").exists()}
@@ -287,7 +290,14 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode(),
                    "application/json; charset=utf-8")
 
+    def _lang(self) -> str:
+        """Browser language, from the X-Lang header or a ?lang= query."""
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        return i18n.normalize_lang((q.get("lang") or [None])[0], self.headers.get(i18n.LANG_HEADER))
+
     def _err(self, msg, code=400):
+        if self._lang() == "en":
+            return self._json({"error": i18n.to_en(msg), "error_zh": msg}, code)
         self._json({"error": msg}, code)
 
     def _file(self, path: Path, ctype: str):
@@ -338,6 +348,9 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         if p in ("/", "/index.html"):
             return self._send(200, (WEB / "studio.html").read_bytes(),
                               "text/html; charset=utf-8")
+        if p == "/i18n.js":
+            return self._send(200, (WEB / "i18n.js").read_bytes(),
+                              "application/javascript; charset=utf-8")
         if p == "/record":
             return self._send(200, (WEB / "recorder.html").read_bytes(),
                               "text/html; charset=utf-8")

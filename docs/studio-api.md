@@ -60,6 +60,22 @@ URL jobs have no uploaded file: `Job.src` is the URL itself and the worker passe
 `slidecast.py run` (`ingest.one()` understands the http prefix). `meta.json` records `src` as well, so a
 restart recovers these jobs too.
 
+## Language (`X-Lang`)
+
+Both pages are bilingual (Chinese/English, toggled in the UI, remembered in `localStorage`, first visit
+follows the browser). Anything the server puts in front of a user is localized on request:
+
+| Mechanism | Where |
+|---|---|
+| `X-Lang: en` header (or `?lang=en`) | read by `_lang()` in `studio_server.py` and `v_lang()` in `voice_api.py` |
+| `{"error": ..., "error_zh": ...}` | `_err` / `v_err` return the localized message plus the original when English is requested; unknown messages fall through untranslated (`i18n.to_en`) |
+| `stage` + `stage_key` | jobs carry both: `stage` is the Chinese log-derived text, `stage_key` is the stable key the UI maps to a label (`i18n.STAGE_LABELS`, reverse lookup also covers old `meta.json`) |
+| `label_zh` / `label_en` | every entry from `/api/voices` |
+| `warnings` / `warnings_en` | the recording diagnosis returns both lists |
+
+CLI output stays Chinese: `STAGE_RULES` matches those exact strings, and the CLI is the tool's native
+voice. The dictionary lives in `web/i18n.js` (UI copy) and `i18n.py` (server messages, stage labels).
+
 ## Auth (only active when bound to a non-loopback address)
 
 With `--host 0.0.0.0` a token becomes mandatory (`--token` / `SLIDECAST_TOKEN`; when neither is supplied,

@@ -108,29 +108,43 @@ def analyze(src: Path, out: Path, ref_text: Path | None,
     snr, silent = snr_and_silence(src)
 
     warn: list[str] = []
+    warn_en: list[str] = []          # same items in English, for the bilingual web UI
     ok = True
     if info["dur"] < MIN_OK:
         warn.append(f"太短（{info['dur']:.1f}s）：至少 {MIN_OK:.0f}s，理想 {IDEAL_LO:.0f}–{IDEAL_HI:.0f}s")
+        warn_en.append(f"too short ({info['dur']:.1f}s): at least {MIN_OK:.0f}s, ideally "
+                       f"{IDEAL_LO:.0f}-{IDEAL_HI:.0f}s")
         ok = False
     elif not (IDEAL_LO <= info["dur"] <= IDEAL_HI):
         warn.append(f"时长 {info['dur']:.1f}s 不在理想区间 {IDEAL_LO:.0f}–{IDEAL_HI:.0f}s"
                     f"（能用，但 30s 左右更稳）")
+        warn_en.append(f"duration {info['dur']:.1f}s is outside the ideal {IDEAL_LO:.0f}-{IDEAL_HI:.0f}s"
+                       f" (usable, but about 30s is steadier)")
     if info["sr"] < 16000:
         warn.append(f"采样率只有 {info['sr']}Hz，建议 ≥16k")
+        warn_en.append(f"sample rate is only {info['sr']}Hz, 16k or higher is recommended")
     if loud:
         if loud["tp"] > -0.5:
             warn.append(f"峰值 {loud['tp']:.1f} dBTP 接近 0，可能已经削波破音——离麦远一点重录")
+            warn_en.append(f"peak {loud['tp']:.1f} dBTP is close to 0, likely already clipping — "
+                           f"back off the mic and record again")
             ok = False
         if loud["lufs"] < -30:
             warn.append(f"整体太轻（{loud['lufs']:.1f} LUFS），底噪会被放大")
+            warn_en.append(f"too quiet overall ({loud['lufs']:.1f} LUFS), the noise floor will be amplified")
             ok = False
         elif loud["lufs"] > -12:
             warn.append(f"整体太响（{loud['lufs']:.1f} LUFS），容易失真")
+            warn_en.append(f"too loud overall ({loud['lufs']:.1f} LUFS), distortion is likely")
     if snr < 18:
         warn.append(f"信噪比只有 {snr:.0f} dB，环境噪声偏大；关空调风扇、换小房间、别用免提外放")
+        warn_en.append(f"SNR is only {snr:.0f} dB, the room is too noisy; switch off fans and AC, "
+                       f"use a smaller room, avoid speakerphone")
         ok = False
     if silent > 0.55:
         warn.append(f"静音占比 {silent*100:.0f}%，停顿太多；长停顿会让克隆模型学出拖音")
+        warn_en.append(f"{silent*100:.0f}% silence, too many pauses; long pauses teach the cloning "
+                       f"model to drag")
 
     rate = None
     if ref_text and ref_text.exists():
@@ -139,8 +153,11 @@ def analyze(src: Path, out: Path, ref_text: Path | None,
             rate = len(text) / info["dur"]
             if rate < 2.2 or rate > 6.5:
                 warn.append(f"语速 {rate:.1f} 字/秒，和你念的原文对不上——确认没漏读/多读")
+                warn_en.append(f"speaking rate {rate:.1f} chars/s does not match the text you read — "
+                               f"check for skipped or extra words")
     elif ref_text:
         warn.append(f"参考文本 {ref_text} 不存在")
+        warn_en.append(f"reference text {ref_text} does not exist")
 
     got = None
     dest = src
@@ -158,7 +175,7 @@ def analyze(src: Path, out: Path, ref_text: Path | None,
         "snr": round(snr), "silence_ratio": round(silent, 3),
         "speech_rate": round(rate, 2) if rate else None,
         "normalized_lufs": round(got, 1) if got is not None else None,
-        "ok": ok, "warnings": warn,
+        "ok": ok, "warnings": warn, "warnings_en": warn_en,
     }
 
 

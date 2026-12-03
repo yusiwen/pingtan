@@ -50,6 +50,11 @@ Besides the CLI there is a web pipeline that chains upload → voice → render 
 .venv/bin/python studio_server.py          # http://127.0.0.1:8770
 ```
 
+**The page speaks Chinese and English** — the toggle in the top-right corner switches the whole UI
+(and remembers the choice in `localStorage`; the first visit follows the browser language). Server-produced
+error messages and stage labels are localized too, through the `X-Lang` header. The CLI itself stays
+Chinese on purpose: its output is what `STAGE_RULES` matches, and it is the tool's native voice.
+
 Four steps, never leaving the page:
 
 1. **Upload material** — drag in PDF/Word/PPT/Markdown/TXT/HTML/CSV/video/audio (≤ 2GB per file)
@@ -93,6 +98,7 @@ reference audio in `voices/refs/`, just pick a clip over the LAN IP — no recor
 | `GET  /api/jobs/<id>?from=N` | status + progress + incremental log |
 | `GET  /api/jobs/<id>/out.mp4` | finished video, supports Range |
 | `DELETE /api/jobs/<id>` | delete job and artifacts |
+| `GET  /i18n.js` | the bilingual dictionary shared by both pages (`web/i18n.js`) |
 
 Only one render runs at a time (`RUN_LOCK`), the rest queue — f5 and ffmpeg are both resource hogs.
 Each job's state is written to `jobs/<id>/meta.json`: after a restart finished jobs remain viewable and
@@ -121,6 +127,7 @@ any input ──ingest.py──> source.md ──author.py──> deck.json ─�
 | `studio_server.py` | web pipeline: upload/voice/render/review, job and progress management |
 | `voice_api.py` | voice-prep endpoints (record/diagnose/cut/audition/accept), one implementation shared by studio and the recorder |
 | `recorder_server.py` | standalone entry when you only want the recording page (all rendering logic comes from `voice_api.py`) |
+| `i18n.py` | server-side message localization for the bilingual UI (stage keys, English error text) |
 
 ## The two switches that matter
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>slidecast studio · 语料 → PPT → 讲解视频</title>
+<title>slidecast studio</title>
 <style>
   :root{
     --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
@@ -16,6 +16,7 @@
   header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
   h1{font-size:21px;margin:0;font-weight:650}
   .sub{color:var(--dim);font-size:13px;margin-top:3px}
+  #langBtn{font-size:12.5px;padding:6px 12px;border-radius:9px;letter-spacing:.03em}
   .step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;
         opacity:.5;transition:.2s}
   .step.active{opacity:1;border-color:#333c4d}
@@ -124,28 +125,28 @@
   .foot{color:#5f6875;font-size:12px;margin-top:26px;line-height:1.8}
 </style>
 </head>
-<body>
+<body data-title-key="app.title">
 <div class="wrap">
   <header>
     <div>
       <h1>slidecast studio</h1>
-      <div class="sub">上传语料 → 选音色（可用自己的声音）→ 出片 → 在线看成果</div>
+      <div class="sub" data-i18n="app.sub"></div>
     </div>
+    <button id="langBtn" data-lang-btn title="EN">EN</button>
   </header>
 
   <section class="step active" id="step1">
-    <h2><span class="num">1</span>上传语料</h2>
+    <h2><span class="num">1</span><span data-i18n="s1.title"></span></h2>
     <div id="drop">
-      <div class="big">把文件拖进来，或点这里选择</div>
-      <div class="hint">PDF / Word / PPT / Markdown / TXT / HTML / CSV / 视频 / 音频，单文件 ≤ 2GB</div>
+      <div class="big" data-i18n="s1.drop.big"></div>
+      <div class="hint" data-i18n="s1.drop.hint"></div>
     </div>
     <input id="file" type="file" style="display:none">
     <div class="urlin">
-      <div class="hint" style="margin:14px 0 6px">或者贴一个链接（论文 / 文章页 / 视频站）：</div>
+      <div class="hint" style="margin:14px 0 6px" data-i18n="s1.url.label"></div>
       <div style="display:flex;gap:8px">
-        <input id="urlInput" type="text" placeholder="https://arxiv.org/abs/1706.03762  或  https://www.bilibili.com/video/BV…"
-               autocomplete="off" spellcheck="false">
-        <button id="urlBtn">导入</button>
+        <input id="urlInput" type="text" data-i18n-ph="s1.url.ph" autocomplete="off" spellcheck="false">
+        <button id="urlBtn" data-i18n="s1.url.btn"></button>
       </div>
       <div class="hint" id="urlStatus" style="margin-top:8px"></div>
     </div>
@@ -154,123 +155,124 @@
   </section>
 
   <section class="step" id="step2">
-    <h2><span class="num">2</span>选音色</h2>
+    <h2><span class="num">2</span><span data-i18n="s2.title"></span></h2>
     <div class="tabs">
-      <div class="tab active" data-tab="edge">预置音色</div>
-      <div class="tab" data-tab="clone">克隆我的声音</div>
+      <div class="tab active" data-tab="edge" data-i18n="tab.edge"></div>
+      <div class="tab" data-tab="clone" data-i18n="tab.clone"></div>
     </div>
 
     <div id="tab-edge">
       <div class="grid" id="edgeGrid"></div>
-      <div class="hint" style="margin-top:8px">edge-tts，秒出，不需要任何模型。</div>
+      <div class="hint" style="margin-top:8px" data-i18n="edge.note"></div>
     </div>
 
     <div id="tab-clone" style="display:none">
-      <div class="grouphd">已切好的参考片段（点一段当音色，或先试听）</div>
+      <div class="grouphd" data-i18n="clone.group"></div>
       <div class="grid" id="cloneGrid"></div>
       <div class="hint" id="cloneHint" style="margin-top:8px"></div>
 
       <div id="recWrap" style="margin-top:18px">
-        <div class="grouphd">录一段新声音<b id="recToggle" style="cursor:pointer;color:var(--accent);font-weight:400">（展开）</b></div>
+        <div class="grouphd"><span data-i18n="rec.group"></span><b id="recToggle" style="cursor:pointer;color:var(--accent);font-weight:400"></b></div>
         <div id="recBody" style="display:none">
           <div class="field" style="margin-top:6px">
-            <button id="recBtn" class="rec">● 开始录音</button>
+            <button id="recBtn" class="rec" data-i18n="rec.start"></button>
             <div id="recTimer" class="timer low">00:00</div>
             <div class="meter"><i id="recLevel"></i></div>
           </div>
-          <div class="hint" id="recHint" style="margin-top:9px">
-            照着下面的稿子念，读到 30 秒以上再停；安静房间、离麦 20–30cm、一字不差。
-          </div>
-          <details><summary>看朗读稿</summary><div id="recScript">加载中…</div></details>
-          <details><summary>已经有录音文件？直接上传（m4a / mp3 / wav / webm）</summary>
+          <div class="hint" id="recHint" style="margin-top:9px" data-i18n="rec.hint.idle"></div>
+          <details><summary data-i18n="rec.script"></summary><div id="recScript" data-i18n="rec.loading"></div></details>
+          <details><summary data-i18n="rec.upload.summary"></summary>
             <input id="recFile" type="file" accept="audio/*" style="margin-top:9px;color:var(--dim);font-size:13px">
           </details>
           <div id="checkBox" style="display:none">
             <div class="chips" id="checkChips"></div>
             <div id="checkVerdict"></div>
-            <button id="splitBtn" class="primary" style="margin-top:6px">切成克隆参考片段</button>
-            <span class="hint" id="splitHint" style="margin-left:10px">本地 ASR，约 20–40 秒</span>
+            <button id="splitBtn" class="primary" style="margin-top:6px" data-i18n="split.btn"></button>
+            <span class="hint" id="splitHint" style="margin-left:10px" data-i18n="split.hint"></span>
           </div>
           <div id="newClips"></div>
         </div>
       </div>
 
       <div id="samplePanel" style="display:none;margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
-        <div class="grouphd" style="margin-top:0">试听验收 <span class="hint">合成语音，不是实录</span></div>
+        <div class="grouphd" style="margin-top:0"><span data-i18n="sample.title"></span>
+          <span class="hint" data-i18n="sample.disclaimer"></span></div>
         <div id="sampleStatus" class="hint"></div>
         <div id="samplePlayers" style="display:none">
-          <div class="abrow"><span class="abtag">参考原声</span><audio id="refAudio" controls preload="none"></audio></div>
-          <div class="abrow"><span class="abtag synth">合成结果</span><audio id="synthAudio" controls preload="none"></audio></div>
+          <div class="abrow"><span class="abtag" data-i18n="sample.ref"></span><audio id="refAudio" controls preload="none"></audio></div>
+          <div class="abrow"><span class="abtag synth" data-i18n="sample.synth"></span><audio id="synthAudio" controls preload="none"></audio></div>
           <div id="sampleText"></div>
           <div class="chips" id="sampleChips"></div>
           <div class="field" style="margin-top:8px">
-            <button id="acceptBtn" class="primary">✅ 像，就用这段</button>
-            <button id="rejectBtn">❌ 不像，换一段</button>
+            <button id="acceptBtn" class="primary" data-i18n="sample.accept"></button>
+            <button id="rejectBtn" data-i18n="sample.reject"></button>
           </div>
         </div>
       </div>
     </div>
 
     <div class="field">
-      <label>目标时长 <input id="minutes" type="number" min="1" max="20" value="3"> 分钟</label>
-      <label>讲稿模式
+      <label><span data-i18n="field.minutes"></span> <input id="minutes" type="number" min="1" max="20" value="3"> <span data-i18n="field.minutesUnit"></span></label>
+      <label><span data-i18n="field.mode"></span>
         <select id="mode">
-          <option value="auto">auto（有 LLM 就重写，没有就按原文）</option>
-          <option value="script">script（原文直接念，最稳）</option>
-          <option value="llm">llm（强制重写讲稿）</option>
+          <option value="auto" data-i18n="field.mode.auto"></option>
+          <option value="script" data-i18n="field.mode.script"></option>
+          <option value="llm" data-i18n="field.mode.llm"></option>
         </select>
       </label>
     </div>
     <div class="field" style="margin-top:16px">
-      <button id="startBtn" class="primary" disabled>开始出片</button>
-      <span class="hint" id="cfgHint">先上传文件</span>
+      <button id="startBtn" class="primary" disabled data-i18n="start.btn"></button>
+      <span class="hint" id="cfgHint" data-i18n="start.noFile"></span>
     </div>
   </section>
 
   <section class="step" id="step3">
-    <h2><span class="num">3</span>出片中</h2>
+    <h2><span class="num">3</span><span data-i18n="s3.title"></span></h2>
     <div class="bar"><i id="bar"></i></div>
     <div class="stagerow"><span id="stage">—</span><span id="pct">0%</span></div>
     <div id="log"></div>
     <div class="field" style="margin-top:12px">
-      <button id="stopBtn" class="danger">中止</button>
+      <button id="stopBtn" class="danger" data-i18n="s3.stop"></button>
       <span class="hint" id="elapsed"></span>
     </div>
   </section>
 
   <section class="step" id="step4">
-    <h2><span class="num">4</span>成果验收</h2>
+    <h2><span class="num">4</span><span data-i18n="s4.title"></span></h2>
     <video id="video" controls playsinline preload="metadata"></video>
     <div class="chips" id="resultChips"></div>
     <div id="downloads"></div>
     <div class="field">
-      <button id="againBtn">用同样配置重跑</button>
-      <button id="newBtn">换个文件</button>
-      <button id="delBtn" class="danger">删除这个任务</button>
+      <button id="againBtn" data-i18n="s4.rerun"></button>
+      <button id="newBtn" data-i18n="s4.newfile"></button>
+      <button id="delBtn" class="danger" data-i18n="s4.delete"></button>
     </div>
   </section>
 
   <section class="step active" id="step0">
-    <h2><span class="num">·</span>历史任务</h2>
+    <h2><span class="num">·</span><span data-i18n="hist.title"></span></h2>
     <table>
-      <thead><tr><th>文件</th><th>状态</th><th>进度</th><th>时长</th><th></th></tr></thead>
-      <tbody id="jobsBody"><tr><td colspan="5" class="hint">还没有任务</td></tr></tbody>
+      <thead><tr><th data-i18n="hist.file"></th><th data-i18n="hist.status"></th>
+        <th data-i18n="hist.progress"></th><th data-i18n="hist.duration"></th><th></th></tr></thead>
+      <tbody id="jobsBody"><tr><td colspan="5" class="hint" data-i18n="hist.empty"></td></tr></tbody>
     </table>
   </section>
 
-  <div class="foot">
-    所有产物都在本机：<code>jobs/&lt;jobid&gt;/day/</code>（out.mp4 / deck.pptx / deck.json / build/subs.srt），
-    参考音频在 <code>voices/</code>。服务无鉴权、只听 127.0.0.1；要跨机访问走 SSH 隧道。
-  </div>
+  <div class="foot" data-i18n="foot.text" data-i18n-html></div>
 </div>
 
+<script src="/i18n.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-const state = {job:null, voices:null, voice:null, logFrom:0, timer:null, t0:0};
+const t = I18N.t;
+const state = {job:null, voices:null, voice:null, logFrom:0, timer:null, t0:0,
+               check:null, result:null, clips:null, sample:null, card:null};
 window.__studio = state;
 
 const fmtSize = b => b>1e9 ? (b/1e9).toFixed(1)+' GB' : b>1e6 ? (b/1e6).toFixed(1)+' MB' : (b/1e3).toFixed(0)+' KB';
 const fmtDur = s => Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
+const unit = (k) => t(k);
 
 function setStep(n){
   ['step1','step2','step3','step4'].forEach((id,i)=>{
@@ -278,15 +280,32 @@ function setStep(n){
   });
 }
 
+function chip(labelKey, value, suffix=''){
+  const d = document.createElement('div'); d.className='chip';
+  d.innerHTML = `<span style="color:#9aa4b2">${t(labelKey)} </span><b>${value ?? '—'}${suffix}</b>`;
+  return d;
+}
+
+/* ---------------------------------------------------------------- file card */
+function renderFileCard(job, ico, metaText){
+  if (!job){ $('#fileCard').style.display='none'; return; }
+  state.card = {job, ico, metaText};
+  $('#fileCard').style.display='block';
+  $('#fileCard').innerHTML = `<div class="filecard"><div class="ico">${ico}</div>
+      <div><b>${job.filename}</b><div class="meta">${metaText} · ${t('common.job')} ${job.id}</div></div></div>`;
+}
+
+/* ---------------------------------------------------------------- voices */
 async function loadVoices(){
-  const v = await (await fetch('/api/voices')).json();
+  const v = await (await I18N.api('/api/voices')).json();
   state.voices = v;
   const eg = $('#edgeGrid'); eg.innerHTML = '';
   v.edge.forEach((vo,i)=>{
+    const label = I18N.pick(vo, 'label_zh', 'label_en') || vo.label || '';
     const el = document.createElement('div');
     el.className = 'vcard' + (i===0 && !state.voice ? ' sel' : '');
-    el.innerHTML = `<div class="radio"></div><div><b>${vo.label.split(' · ')[0]}</b>
-        <span>${vo.label.split(' · ')[1]||''}<br>${vo.id}</span></div>`;
+    el.innerHTML = `<div class="radio"></div><div><b>${label.split(' · ')[0]}</b>
+        <span>${label.split(' · ')[1]||''}<br>${vo.id}</span></div>`;
     el.onclick = ()=>{
       eg.querySelectorAll('.vcard').forEach(x=>x.classList.remove('sel'));
       el.classList.add('sel');
@@ -300,16 +319,16 @@ async function loadVoices(){
 
   const cg = $('#cloneGrid'); cg.innerHTML = '';
   if (!v.clone_refs.length){
-    $('#cloneHint').textContent = '还没有参考片段 —— 下面录一段，或者上传已有的录音。';
+    $('#cloneHint').textContent = t('clone.empty');
   } else {
-    $('#cloneHint').textContent = '这些是从你的录音里切出来的原始片段（不是合成）。';
+    $('#cloneHint').textContent = t('clone.ready');
     v.clone_refs.forEach(r=>{
       const el = document.createElement('div');
       el.className = 'vcard';
       el.innerHTML = `<div class="radio"></div><div><b>${r.name}</b>
-          <span>${r.dur}s · ${r.chars} 字 · ${r.rate} 字/秒</span></div>`;
+          <span>${r.dur}s · ${r.chars} ${unit('common.unit.chars')} · ${r.rate} ${unit('common.unit.sps')}</span></div>`;
       const btn = document.createElement('button');
-      btn.className='sm'; btn.textContent='试听'; btn.style.marginTop='6px';
+      btn.className='sm'; btn.textContent=t('clone.audition'); btn.style.marginTop='6px';
       btn.onclick = e => { e.stopPropagation(); previewClip(r.name); };
       el.onclick = ()=>{
         cg.querySelectorAll('.vcard').forEach(x=>x.classList.remove('sel'));
@@ -322,36 +341,36 @@ async function loadVoices(){
       cg.append(el);
     });
   }
-  $('#recScript').textContent = (v.script||'').replace(/^#.*$/gm,'').trim() || '(缺 voices/ref.txt)';
+  $('#recScript').textContent = (v.script||'').replace(/^#.*$/gm,'').trim() || t('r.script.missing');
   updateCfgHint();
 }
 
 function updateCfgHint(){
   $('#startBtn').disabled = !(state.job && state.voice);
-  if (!state.job) $('#cfgHint').textContent = '先上传文件';
-  else if (!state.voice) $('#cfgHint').textContent = '选一个音色';
-  else $('#cfgHint').textContent = state.voice.engine==='edge'
-      ? '预置音色 · 大约 30–60 秒出片'
-      : '克隆音色 · 每页跑一次 f5，3 分钟片约 2–4 分钟';
+  if (!state.job) $('#cfgHint').textContent = t('start.noFile');
+  else if (!state.voice) $('#cfgHint').textContent = t('start.noVoice');
+  else $('#cfgHint').textContent = state.voice.engine==='edge' ? t('start.edgeHint') : t('start.cloneHint');
 }
 
-document.querySelectorAll('.tab').forEach(t=>{
-  t.onclick = ()=>{
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.onclick = ()=>{
     document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
-    t.classList.add('active');
-    const clone = t.dataset.tab === 'clone';
+    tab.classList.add('active');
+    const clone = tab.dataset.tab === 'clone';
     $('#tab-edge').style.display = clone ? 'none' : 'block';
     $('#tab-clone').style.display = clone ? 'block' : 'none';
   };
 });
 
+/* ---------------------------------------------------------------- recording */
 let mediaRecorder=null, chunks=[], stream=null, actx=null, rafId=null, tId=null, t0=0;
 
+$('#recToggle').textContent = t('rec.expand');
 $('#recToggle').onclick = () => {
   const b = $('#recBody');
   const open = b.style.display === 'none';
   b.style.display = open ? 'block' : 'none';
-  $('#recToggle').textContent = open ? '（收起）' : '（展开）';
+  $('#recToggle').textContent = open ? t('rec.collapse') : t('rec.expand');
 };
 
 $('#recBtn').onclick = () => {
@@ -364,8 +383,7 @@ async function startRec(){
     stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,
       echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
   }catch(e){
-    $('#recHint').innerHTML = '<span class="hint err">拿不到麦克风：'+e.message+
-      ' —— 要用 http://localhost 或 https 打开（局域网 IP 走 http 会被浏览器拒绝）</span>';
+    $('#recHint').innerHTML = '<span class="hint err">'+t('rec.hint.mic', {msg:e.message})+'</span>';
     return;
   }
   const mime = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
@@ -375,9 +393,9 @@ async function startRec(){
   mediaRecorder.onstop = ()=>{
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
     const blob = new Blob(chunks, {type: mime||'audio/webm'});
-    stream.getTracks().forEach(t=>t.stop());
+    stream.getTracks().forEach(x=>x.stop());
     cancelAnimationFrame(rafId); $('#recLevel').style.width='0%';
-    $('#recBtn').textContent='● 重新录音'; $('#recBtn').className='rec'; $('#recBtn').disabled=false;
+    $('#recBtn').textContent=t('rec.redo'); $('#recBtn').className='rec'; $('#recBtn').disabled=false;
     uploadTake(blob, 'rec.'+ext);
   };
   mediaRecorder.start();
@@ -392,8 +410,8 @@ async function startRec(){
     rafId = requestAnimationFrame(draw);
   };
   draw();
-  $('#recBtn').textContent='■ 停止并体检'; $('#recBtn').className='primary';
-  $('#recHint').textContent='正在录音…读到 30 秒以上再停。';
+  $('#recBtn').textContent=t('rec.stop'); $('#recBtn').className='primary';
+  $('#recHint').textContent=t('rec.hint.recording');
   t0 = Date.now();
   tId = setInterval(()=>{
     const s=(Date.now()-t0)/1000, el=$('#recTimer');
@@ -407,33 +425,30 @@ function stopRec(){
 }
 
 async function uploadTake(blob, filename){
-  $('#recHint').innerHTML='<span class="spin"></span>上传并体检中…';
-  const r = await fetch('/api/record', {method:'POST', body:blob,
+  $('#recHint').innerHTML='<span class="spin"></span>'+t('rec.hint.uploading');
+  const r = await I18N.api('/api/record', {method:'POST', body:blob,
     headers:{'Content-Type':'application/octet-stream','X-Filename':filename}});
   const j = await r.json();
   if (j.error){ $('#recHint').innerHTML='<span class="hint err">'+j.error+'</span>'; return; }
-  $('#recHint').textContent = '录好了，看下面的体检结果。';
+  $('#recHint').textContent = t('rec.hint.done');
   renderCheck(j);
 }
 
-function chip(label, value, unit=''){
-  const d = document.createElement('div'); d.className='chip';
-  d.innerHTML = `<span style="color:#9aa4b2">${label} </span><b>${value ?? '—'}${unit}</b>`;
-  return d;
-}
-
 function renderCheck(rep){
+  state.check = rep;
   $('#checkBox').style.display='block';
   const c=$('#checkChips'); c.innerHTML='';
-  c.append(chip('时长', rep.duration, ' s'), chip('响度', rep.lufs, ' LUFS'),
-           chip('真峰值', rep.true_peak, ' dBTP'), chip('信噪比', rep.snr, ' dB'),
-           chip('语速', rep.speech_rate, ' 字/秒'));
+  c.append(chip('chip.duration', rep.duration, ' '+unit('common.seconds')),
+           chip('chip.lufs', rep.lufs, ' LUFS'),
+           chip('chip.peak', rep.true_peak, ' dBTP'),
+           chip('chip.snr', rep.snr, ' dB'),
+           chip('chip.rate', rep.speech_rate, ' '+unit('common.unit.sps')));
   const v=$('#checkVerdict'); v.innerHTML='';
   const d=document.createElement('div');
   d.className = 'banner ' + (rep.ok?'ok':'bad');
-  d.innerHTML = rep.ok ? '✅ 达标，可以往下切片段。' : '❌ 建议重录后再切。';
-  if ((rep.warnings||[]).length)
-    d.innerHTML += '<ul>'+rep.warnings.map(w=>`<li>${w}</li>`).join('')+'</ul>';
+  const warns = I18N.pick(rep, 'warnings', 'warnings_en') || [];
+  d.innerHTML = rep.ok ? t('check.ok') : t('check.bad');
+  if (warns.length) d.innerHTML += '<ul>'+warns.map(w=>`<li>${w}</li>`).join('')+'</ul>';
   v.append(d);
   $('#splitBtn').disabled = !(rep.duration >= 8);
 }
@@ -441,40 +456,42 @@ function renderCheck(rep){
 $('#recFile').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   $('#recBody').style.display='block';
-  $('#recToggle').textContent='（收起）';
+  $('#recToggle').textContent=t('rec.collapse');
   uploadTake(f, f.name);
 };
 
 $('#splitBtn').onclick = async () => {
   $('#splitBtn').disabled = true;
-  $('#splitHint').innerHTML='<span class="spin"></span>ASR 切分中…（首次加载模型约 20–40 秒）';
-  const r = await fetch('/api/split', {method:'POST'});
+  $('#splitHint').innerHTML='<span class="spin"></span>'+t('split.busy');
+  const r = await I18N.api('/api/split', {method:'POST'});
   const j = await r.json();
   $('#splitBtn').disabled = false;
-  $('#splitHint').textContent = '本地 ASR，约 20–40 秒';
-  if (j.error){ $('#splitHint').textContent = '失败：'+j.error; return; }
+  $('#splitHint').textContent = t('split.hint');
+  if (j.error){ $('#splitHint').textContent = t('split.failed', {msg:j.error}); return; }
   renderNewClips(j);
   await loadVoices();
 };
 
 function renderNewClips(j){
+  state.clips = j;
   const box = $('#newClips'); box.innerHTML='';
   (j.clips||[]).forEach(c=>{
     const el=document.createElement('div');
     el.className='clip' + (c.recommended?' pick':'');
     el.innerHTML = `<div class="head"><div><b>${c.name}</b>
-        <span class="hint">· ${c.dur}s · ${c.chars} 字 · ${c.rate} 字/秒</span></div>
-        ${c.recommended?'<span class="badge">推荐</span>':''}</div>
+        <span class="hint">· ${c.dur}s · ${c.chars} ${unit('common.unit.chars')} · ${c.rate} ${unit('common.unit.sps')}</span></div>
+        ${c.recommended?`<span class="badge">${t('clone.recommended')}</span>`:''}</div>
       <div class="body">${c.body||''}</div>
       <audio controls preload="none" src="/api/clip/${c.name}"></audio>
       <div class="field" style="margin-top:9px">
-        <button class="primary sm" data-prev="${c.name}">试听验收这段</button>
+        <button class="primary sm" data-prev="${c.name}">${t('clone.auditionThis')}</button>
       </div>`;
     box.append(el);
   });
   box.querySelectorAll('[data-prev]').forEach(b=>{ b.onclick = ()=> previewClip(b.dataset.prev); });
 }
 
+/* ---------------------------------------------------------------- audition */
 let pendingClip = null;
 let pendingSample = '';
 
@@ -483,35 +500,36 @@ async function previewClip(name){
   const panel = $('#samplePanel');
   panel.style.display='block';
   $('#samplePlayers').style.display='none';
-  $('#sampleStatus').innerHTML='<span class="spin"></span>用这段参考合成试听…（f5 首次加载模型约 20–30 秒）';
+  $('#sampleStatus').innerHTML='<span class="spin"></span>'+t('sample.busy');
   panel.scrollIntoView({behavior:'smooth', block:'nearest'});
   let j;
   try{
-    const r = await fetch('/api/preview?name='+encodeURIComponent(name), {method:'POST'});
+    const r = await I18N.api('/api/preview?name='+encodeURIComponent(name), {method:'POST'});
     j = await r.json();
-  }catch(e){ $('#sampleStatus').textContent='请求失败：'+e.message; return; }
+  }catch(e){ $('#sampleStatus').textContent=t('sample.requestFailed', {msg:e.message}); return; }
   if (j.error){ $('#sampleStatus').textContent = j.error; return; }
   $('#sampleStatus').textContent='';
   $('#samplePlayers').style.display='block';
   $('#refAudio').src = '/api/clip/'+name;
   $('#synthAudio').src = j.sample_url;
   pendingSample = j.sample || '';
-  $('#sampleText').textContent = '试听文本：'+j.text;
+  state.sample = j;
+  $('#sampleText').textContent = t('sample.text', {text:j.text});
   const c=$('#sampleChips'); c.innerHTML='';
-  c.append(chip('试听时长', j.duration, ' s'),
-           chip('合成耗时', j.elapsed, ' s'+(j.cached?'（缓存）':'')),
-           chip('引擎', j.engine, ''));
+  c.append(chip('chip.sampleDur', j.duration, ' '+unit('common.seconds')),
+           chip('chip.synthTime', j.elapsed, ' '+unit('common.seconds')+(j.cached?t('common.cached'):'')),
+           chip('chip.engine', j.engine, ''));
   $('#acceptBtn').disabled=false;
 }
 
 $('#acceptBtn').onclick = async ()=>{
   if (!pendingClip) return;
-  const r = await fetch('/api/accept?name='+encodeURIComponent(pendingClip)+
+  const r = await I18N.api('/api/accept?name='+encodeURIComponent(pendingClip)+
     '&sample='+encodeURIComponent(pendingSample), {method:'POST'});
   const j = await r.json();
   if (j.error){ alert(j.error); return; }
   $('#acceptBtn').disabled=true;
-  $('#sampleStatus').innerHTML='<span style="color:#9ff0c8">✅ 已选定 '+pendingClip+'，下面出片就用它。</span>';
+  $('#sampleStatus').innerHTML='<span style="color:#9ff0c8">'+t('sample.accepted', {name:pendingClip})+'</span>';
   state.voice = {engine:'f5', ref:j.clip, ref_text:j.text};
   $('#cloneGrid').querySelectorAll('.vcard').forEach(x=>{
     x.classList.toggle('sel', x.textContent.includes(pendingClip.replace('.wav','')));
@@ -522,18 +540,17 @@ $('#acceptBtn').onclick = async ()=>{
 
 $('#rejectBtn').onclick = ()=>{ $('#samplePanel').style.display='none'; };
 
+/* ---------------------------------------------------------------- step 1 */
 async function upload(file){
   const ext = '.'+(file.name.split('.').pop()||'').toLowerCase();
-  $('#upStatus').textContent='上传中…';
-  const r = await fetch('/api/upload', {method:'POST', body:file,
+  $('#upStatus').textContent=t('s1.uploading');
+  const r = await I18N.api('/api/upload', {method:'POST', body:file,
     headers:{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(file.name)}});
   const j = await r.json();
   if (j.error){ $('#upStatus').innerHTML='<span class="hint err">'+j.error+'</span>'; return; }
   $('#upStatus').textContent='';
   state.job = j.job;
-  $('#fileCard').style.display='block';
-  $('#fileCard').innerHTML = `<div class="filecard"><div class="ico">${ext.replace('.','').toUpperCase().slice(0,4)}</div>
-      <div><b>${j.job.filename}</b><div class="meta">${fmtSize(j.size)} · 任务 ${j.job.id}</div></div></div>`;
+  renderFileCard(j.job, ext.replace('.','').toUpperCase().slice(0,4), fmtSize(j.size));
   setStep(2); updateCfgHint(); refreshJobs();
 }
 
@@ -542,19 +559,17 @@ $('#urlInput').onkeydown = e => { if (e.key === 'Enter') importUrl(); };
 
 async function importUrl(){
   const url = ($('#urlInput').value || '').trim();
-  if (!url){ $('#urlStatus').innerHTML='<span class="hint err">先贴一个链接</span>'; return; }
+  if (!url){ $('#urlStatus').innerHTML='<span class="hint err">'+t('s1.url.empty')+'</span>'; return; }
   $('#urlBtn').disabled = true;
-  $('#urlStatus').textContent = '正在校验链接…';
+  $('#urlStatus').textContent = t('s1.url.checking');
   try{
-    const r = await fetch('/api/url', {method:'POST', headers:{'Content-Type':'application/json'},
-                                       body: JSON.stringify({url})});
+    const r = await I18N.api('/api/url', {method:'POST', headers:{'Content-Type':'application/json'},
+                                           body: JSON.stringify({url})});
     const j = await r.json();
     if (j.error){ $('#urlStatus').innerHTML='<span class="hint err">'+j.error+'</span>'; return; }
     $('#urlStatus').textContent = '';
     state.job = j.job;
-    $('#fileCard').style.display='block';
-    $('#fileCard').innerHTML = `<div class="filecard"><div class="ico">URL</div>
-        <div><b>${j.job.filename}</b><div class="meta">${url.length>60?url.slice(0,60)+'…':url} · 任务 ${j.job.id}</div></div></div>`;
+    renderFileCard(j.job, 'URL', url.length>60?url.slice(0,60)+'…':url);
     setStep(2); updateCfgHint(); refreshJobs();
   } finally {
     $('#urlBtn').disabled = false;
@@ -568,12 +583,13 @@ $('#file').onchange = e => { if (e.target.files[0]) upload(e.target.files[0]); }
 ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('hot');}));
 drop.addEventListener('drop', e=>{ if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
 
+/* ---------------------------------------------------------------- render */
 $('#startBtn').onclick = async ()=>{
   if (!state.job || !state.voice) return;
   const cfg = Object.assign({}, state.voice, {
     minutes: +$('#minutes').value || 3, mode: $('#mode').value});
   $('#startBtn').disabled = true;
-  const r = await fetch(`/api/jobs/${state.job.id}/start`, {method:'POST',
+  const r = await I18N.api(`/api/jobs/${state.job.id}/start`, {method:'POST',
     headers:{'Content-Type':'application/json'}, body: JSON.stringify(cfg)});
   const j = await r.json();
   if (j.error){ alert(j.error); $('#startBtn').disabled=false; return; }
@@ -583,7 +599,7 @@ $('#startBtn').onclick = async ()=>{
 };
 
 $('#stopBtn').onclick = async ()=>{
-  if (state.job) await fetch(`/api/jobs/${state.job.id}/stop`, {method:'POST'});
+  if (state.job) await I18N.api(`/api/jobs/${state.job.id}/stop`, {method:'POST'});
 };
 
 function appendLog(lines){
@@ -603,73 +619,74 @@ function appendLog(lines){
 async function poll(){
   clearTimeout(state.timer);
   if (!state.job) return;
-  const j = await (await fetch(`/api/jobs/${state.job.id}?from=${state.logFrom}`)).json();
+  const j = await (await I18N.api(`/api/jobs/${state.job.id}?from=${state.logFrom}`)).json();
   state.job = Object.assign(state.job, j);
   if (j.log && j.log.length){ appendLog(j.log); state.logFrom = j.log_total; }
   if (j.error && j.status !== 'done') appendLog(['!! '+j.error]);
   $('#bar').style.width = (j.progress||0)+'%';
-  $('#stage').textContent = j.stage || '—';
+  $('#stage').textContent = I18N.stageLabel(j);
   $('#pct').textContent = (j.progress||0)+'%';
-  if (state.t0) $('#elapsed').textContent = '已用 '+fmtDur((Date.now()-state.t0)/1000);
+  if (state.t0) $('#elapsed').textContent = t('s3.elapsed', {t:fmtDur((Date.now()-state.t0)/1000)});
 
   if (j.status === 'done'){ showResult(j); refreshJobs(); return; }
   if (['failed','canceled','interrupted'].includes(j.status)){
-    $('#stage').textContent = {failed:'失败',canceled:'已取消',interrupted:'上次中断'}[j.status];
+    $('#stage').textContent = I18N.stageLabel({stage_key:j.status});
     $('#startBtn').disabled = false; refreshJobs(); return;
   }
   state.timer = setTimeout(poll, 1200);
 }
 
 function showResult(j){
+  state.result = j;
   setStep(4);
   const v=$('#video'); v.src=j.video; v.load();
   const c=$('#resultChips'); c.innerHTML='';
-  const add=(k,val)=>{const d=document.createElement('div');d.className='chip';
-    d.innerHTML=`<span style="color:#9aa4b2">${k} </span><b>${val}</b>`;c.append(d);};
-  add('时长', fmtDur(j.result.duration||0));
-  add('体积', (j.result.size_mb||0)+' MB');
-  add('音色', (j.config.engine==='edge') ? (j.config.voice||'')
-      : ('克隆 · '+(j.config.ref||'').split('/').pop()));
-  add('语料', j.filename);
+  c.append(chip('chip.duration', fmtDur(j.result.duration||0)),
+           chip('chip.size', (j.result.size_mb||0)+' MB'),
+           chip('chip.voice', (j.config.engine==='edge') ? (j.config.voice||'')
+                 : t('chip.cloned', {name:(j.config.ref||'').split('/').pop()})),
+           chip('chip.corpus', j.filename));
   const d=$('#downloads'); d.innerHTML='';
-  [['mp4',j.video],['pptx',j.pptx],['字幕 srt',j.subs],['deck.json',j.deck]].forEach(([label,url])=>{
+  const base = (j.filename||'out').replace(/\.[^.]+$/,'');
+  [['dl.mp4',j.video,'mp4'],['dl.pptx',j.pptx,'pptx'],
+   ['dl.srt',j.subs,'srt'],['dl.deck',j.deck,'json']].forEach(([key,url,ext])=>{
     if (!url) return;
     const a=document.createElement('a');
     a.className='dl'; a.href=url;
-    a.download = j.filename.replace(/\.[^.]+$/,'')+'-'+label.replace(/\s/g,'');
-    a.textContent='⬇ '+label; d.append(a);
+    a.download = base + '-' + ext;
+    a.textContent='⬇ '+t(key); d.append(a);
   });
 }
 
+/* ---------------------------------------------------------------- step 4 / jobs */
 $('#againBtn').onclick = ()=> setStep(2);
 $('#newBtn').onclick = ()=>{
-  state.job=null; $('#fileCard').style.display='none'; $('#file').value='';
+  state.job=null; state.card=null; $('#fileCard').style.display='none'; $('#file').value='';
   setStep(1); updateCfgHint();
 };
 $('#delBtn').onclick = async ()=>{
-  if (!state.job || !confirm('删除这个任务的全部产物？')) return;
-  await fetch(`/api/jobs/${state.job.id}`, {method:'DELETE'});
-  state.job=null; $('#fileCard').style.display='none'; setStep(1); updateCfgHint(); refreshJobs();
+  if (!state.job || !confirm(t('s4.confirmDelete'))) return;
+  await I18N.api(`/api/jobs/${state.job.id}`, {method:'DELETE'});
+  state.job=null; state.card=null; $('#fileCard').style.display='none';
+  setStep(1); updateCfgHint(); refreshJobs();
 };
 
 async function refreshJobs(){
-  const {jobs} = await (await fetch('/api/jobs')).json();
+  const {jobs} = await (await I18N.api('/api/jobs')).json();
   const body=$('#jobsBody');
-  if (!jobs.length){ body.innerHTML='<tr><td colspan="5" class="hint">还没有任务</td></tr>'; return; }
+  if (!jobs.length){ body.innerHTML=`<tr><td colspan="5" class="hint">${t('hist.empty')}</td></tr>`; return; }
   body.innerHTML='';
-  const label={uploaded:'待配置',queued:'排队',running:'渲染中',done:'完成',failed:'失败',canceled:'取消',interrupted:'中断'};
+  const locale = I18N.lang === 'zh' ? 'zh-CN' : 'en-GB';
   jobs.forEach(j=>{
     const tr=document.createElement('tr'); tr.className='jrow';
     tr.innerHTML = `<td>${j.filename}</td>
-      <td><span class="pill ${j.status}">${label[j.status]||j.status}</span></td>
+      <td><span class="pill ${j.status}">${t('status.'+j.status) || j.status}</span></td>
       <td>${j.progress||0}%</td>
       <td>${j.result&&j.result.duration?fmtDur(j.result.duration):'—'}</td>
-      <td class="hint">${new Date(j.created*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>`;
+      <td class="hint">${new Date(j.created*1000).toLocaleString(locale,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>`;
     tr.onclick = ()=>{
       state.job=j;
-      $('#fileCard').style.display='block';
-      $('#fileCard').innerHTML=`<div class="filecard"><div class="ico">FILE</div>
-        <div><b>${j.filename}</b><div class="meta">任务 ${j.id} · ${label[j.status]||j.status}</div></div></div>`;
+      renderFileCard(j, 'FILE', t('status.'+j.status) || j.status);
       if (j.status==='done' && j.video) showResult(j);
       else if (['running','queued'].includes(j.status)){ setStep(3); state.logFrom=0; $('#log').textContent=''; poll(); }
       else setStep(2);
@@ -678,6 +695,26 @@ async function refreshJobs(){
     body.append(tr);
   });
 }
+
+/* ---------------------------------------------------------------- language switch */
+window.addEventListener('langchange', ()=>{
+  // static markup is handled by I18N.apply(); re-render everything built in JS
+  if (state.card) renderFileCard(state.card.job, state.card.ico, state.card.metaText);
+  if (state.check) renderCheck(state.check);
+  if (state.clips) renderNewClips(state.clips);
+  if (state.result) showResult(state.result);
+  if (state.job) $('#stage').textContent = I18N.stageLabel(state.job);
+  if ($('#recBody').style.display !== 'none')
+    $('#recToggle').textContent = t('rec.collapse');
+  else
+    $('#recToggle').textContent = t('rec.expand');
+  updateCfgHint();
+  loadVoices();
+  refreshJobs();
+});
+
+I18N.start();
+$('#recToggle').textContent = t('rec.expand');
 
 loadVoices();
 refreshJobs();
