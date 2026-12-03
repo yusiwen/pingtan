@@ -249,29 +249,20 @@ cat /tmp/chk/transcript.txt      # 和这页 notes 对一下：糊了/漏字=参
 
 | 输入 | 实测结果 |
 |---|---|
-| PDF 直链（arxiv） | 抓到 1,049,834 字符二进制垃圾，`%PDF-1.5 ... stream` 直接灌进流水线 |
+| PDF 直链（arxiv） | 1,049,834 字符二进制垃圾，`%PDF-1.5 … stream` 灌进流水线 |
 | YouTube 页 | 330 字符，全是 `About Press Copyright`，零正文（JS 渲染） |
 | B 站页 | 23,056 字节 gzip 未解码 → 乱码（连 `Content-Encoding` 都没处理） |
-| 静态博客 | 19,500 字符 / 8,078 中文 / 1,210 处空行，侧边栏几十篇文章标题全混进来 |
+| 静态博客 | 19,500 字符 / 8,078 中文 / 1,210 处空行，侧边栏混进来 |
 
-换成 `trafilatura` 抽正文后同样一页是 6,038 字符 / 4,065 中文 / 0 空行。
+**设计方案、arXiv 专项结论、四阶段实现计划与验收标准：见
+[`docs/url-and-arxiv.md`](docs/url-and-arxiv.md)。**
 
-视频站能力实测（`yt-dlp 2026.11.23`）：**B 站匿名可用**（元数据+格式列表正常，字幕多为空，
-有 CC/AI 字幕的需登录 cookie）；**YouTube 直接 `Sign in to confirm you're not a bot`**，
-必须给 cookies 才能取元数据/字幕/音频。
+一句话版：按 `Content-Type` + 域名表分流 —— 文档直链下载后复用现有解析器，视频站走
+`yt-dlp`（人工字幕 > 自动字幕 > 音频走 ASR），普通网页用 `trafilatura` 抽正文，登录墙/SPA
+明确报错不硬爬；`sha1(URL)` 缓存，进度要单独上报。
 
-计划的分流设计（未实现）：
-
-```
-URL → 安全闸门（只放行 http(s)，拒绝内网/回环/169.254.169.254，跳转后重验，≤2GB，≤120s）
-    → 探测 Content-Type + 域名表
-      A 文档直链 → 下载 → 复用 from_pdf/from_docx/from_pptx
-      B 视频站   → yt-dlp 人工字幕 > 自动字幕 > 下音频走 ASR
-      C 普通网页 → trafilatura 抽正文，<200 字回退 readability，再不行报错
-      D 登录墙/SPA → 明确报错，引导贴 PDF 或纯文本（不硬爬）
-```
-
-缓存按 `sha1(URL)` 落 `cache/url/`，进度要单独上报下载/转写百分比。
+已知外部限制：**B 站匿名字幕多为空**（有 CC/AI 字幕的需登录 cookie）；
+**YouTube 直接 `Sign in to confirm you're not a bot`**，必须给 cookies 才能取任何东西。
 
 ## 常用参数
 
