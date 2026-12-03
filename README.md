@@ -17,6 +17,41 @@ cd ~/git/slidecast
 # → days/2026-12-03/out.mp4   1920x1080 / 30fps / 带字幕
 ```
 
+## 一条龙：网页版 studio
+
+命令行之外还有个网页流水线，把「上传 → 选音色 → 出片 → 看成果」串起来：
+
+```bash
+.venv/bin/python studio_server.py          # http://127.0.0.1:8770
+```
+
+四步，全程不出这个页面：
+
+1. **上传语料** —— 拖进 PDF/Word/PPT/Markdown/TXT/HTML/CSV/视频/音频（单文件 ≤ 2GB）
+2. **选音色** —— 两个 tab：
+   - *预置音色*：5 个 edge-tts 音色，30–60 秒出片
+   - *克隆我的声音*：页面内嵌完整流程 —— 照着朗读稿录音（带计时器/电平表）→ 自动体检
+     （时长/响度/真峰值/信噪比/语速 + 整改建议）→ 切成 8–12 秒候选片段 → 每段试听 →
+     **合成一段和朗读稿不同的试听做 A/B 验收** → 点「像，就用这段」才落盘
+3. **出片** —— 进度条 + 实时日志（`== 1/4` … `拍摄完成` 逐行回传），可中止
+4. **成果验收** —— 页内播放 mp4（支持拖进度条）、下载 pptx / srt / deck.json、同配置重跑、删任务
+
+录音用的麦克风是**打开页面那台机器**的；浏览器只对 `localhost` 放行 `getUserMedia`，
+所以在 MacBook 上要先 `ssh -N -L 8770:127.0.0.1:8770 you@<本机>`，再开 `http://localhost:8770`。
+
+| 接口 | 作用 |
+|---|---|
+| `POST /api/upload` | 原始字节 + `X-Filename`，建任务（`jobs/<id>/uploads/`） |
+| `GET  /api/voices` | 预置音色 + 可用克隆参考（含时长/字数/语速） |
+| `POST /api/jobs/<id>/start` | `{engine,voice,minutes,mode}` 或 `{engine:f5,ref,ref_text}` |
+| `GET  /api/jobs/<id>?from=N` | 状态 + 进度 + 增量日志 |
+| `GET  /api/jobs/<id>/out.mp4` | 成片，支持 Range |
+| `DELETE /api/jobs/<id>` | 删任务和产物 |
+
+同一时刻只跑一个渲染（`RUN_LOCK`），其余排队 —— f5 和 ffmpeg 都很吃资源。
+每个任务的状态写进 `jobs/<id>/meta.json`：服务重启后已完成任务照常可看，
+**在途任务标成「上次中断」并保留原配置**，不会悄悄退化成空任务。录音页在 `http://127.0.0.1:8770/record`。
+
 ## 流程
 
 ```
@@ -36,6 +71,9 @@ cd ~/git/slidecast
 | `make_deck.py` | `deck.json` → 16:9 PPT，`notes` 写进口播备注 |
 | `make_voice.py` | 每页 notes → edge-tts 语音 + `timing.json` + `subs.srt` |
 | `make_video.py` | PPT → PDF → 每页 1080p PNG → 按语音时长拼段 → 烧字幕 → mp4 |
+| `studio_server.py` | 网页流水线：上传/选音色/出片/看成果，任务与进度管理 |
+| `voice_api.py` | 声音准备接口（录音/体检/切片/试听/验收），studio 与录音服务共用同一份实现 |
+| `recorder_server.py` | 只想要录音页时的独立入口（渲染逻辑全部来自 `voice_api.py`） |
 
 ## 两个关键开关
 

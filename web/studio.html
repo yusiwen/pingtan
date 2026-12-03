@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>slidecast studio · 语料 → PPT → 讲解视频</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
+    --ink:#e8ecf2; --dim:#9aa4b2; --accent:#5b8cff; --ok:#3ecf8e; --warn:#ffb84d; --bad:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:940px;margin:0 auto;padding:26px 20px 72px}
+  header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+  h1{font-size:21px;margin:0;font-weight:650}
+  .sub{color:var(--dim);font-size:13px;margin-top:3px}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;
+        opacity:.5;transition:.2s}
+  .step.active{opacity:1;border-color:#333c4d}
+  .step.done{opacity:.92}
+  .step h2{font-size:14px;margin:0 0 14px;color:var(--dim);font-weight:600;letter-spacing:.05em;
+           display:flex;align-items:center;gap:8px}
+  .num{width:19px;height:19px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);
+       font-size:11px;display:inline-flex;align-items:center;justify-content:center;color:var(--dim)}
+  .step.active .num{background:var(--accent);border-color:var(--accent);color:#fff}
+  .step.done .num{background:rgba(62,207,142,.2);border-color:rgba(62,207,142,.45);color:var(--ok)}
+  #drop{border:1.5px dashed #333c4d;border-radius:12px;padding:30px 20px;text-align:center;cursor:pointer;
+        transition:.15s;background:#12151b}
+  #drop:hover,#drop.hot{border-color:var(--accent);background:#151a24}
+  #drop .big{font-size:15px;margin-bottom:6px}
+  #drop .hint{color:var(--dim);font-size:12.5px}
+  .filecard{display:flex;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--line);
+            border-radius:11px;padding:12px 14px;margin-top:12px;font-size:14px}
+  .filecard .ico{width:30px;height:30px;border-radius:8px;background:rgba(91,140,255,.15);
+                 display:flex;align-items:center;justify-content:center;color:#a9c4ff;font-size:11px}
+  .filecard .meta{color:var(--dim);font-size:12.5px}
+  .tabs{display:flex;gap:8px;margin-bottom:14px}
+  .tab{padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);
+       color:var(--dim);cursor:pointer;font-size:13.5px}
+  .tab.active{color:#fff;border-color:var(--accent);background:rgba(91,140,255,.16)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .vcard{border:1px solid var(--line);border-radius:11px;padding:11px 13px;cursor:pointer;background:var(--panel2);
+         transition:.15s;display:flex;gap:10px;align-items:flex-start}
+  .vcard:hover{border-color:#3d4553}
+  .vcard.sel{border-color:var(--accent);box-shadow:0 0 0 1px rgba(91,140,255,.25);background:#1b2230}
+  .vcard b{font-weight:600;font-size:13.5px;display:block}
+  .vcard span{color:var(--dim);font-size:12px}
+  .radio{margin-top:3px;width:14px;height:14px;border-radius:50%;border:1.5px solid #3d4553;flex:none}
+  .vcard.sel .radio{border-color:var(--accent);background:radial-gradient(circle,var(--accent) 45%,transparent 46%)}
+  .grouphd{font-size:12.5px;color:var(--dim);margin:16px 0 8px;letter-spacing:.04em}
+  .field{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;font-size:13.5px}
+  input[type=number],select{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+      border-radius:9px;padding:9px 11px;font:inherit;font-size:13.5px}
+  input[type=number]{width:78px}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);
+         background:var(--panel2);color:var(--ink);padding:10px 18px;transition:.15s;font-size:14px}
+  button:hover:not(:disabled){border-color:#3d4553;background:#242a35}
+  button:disabled{opacity:.42;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:hover:not(:disabled){background:#6f9aff}
+  button.rec{background:#e6503f;border-color:#e6503f;color:#fff;font-weight:600}
+  button.danger{color:#ffb3b3;border-color:rgba(255,107,107,.4)}
+  button.sm{padding:6px 12px;font-size:12.5px;border-radius:8px}
+  .hint{color:var(--dim);font-size:12.5px}
+  .hint.err{color:#ffb3b3}
+  .timer{font-variant-numeric:tabular-nums;font-size:22px;font-weight:600;min-width:62px}
+  .timer.good{color:var(--ok)} .timer.low{color:var(--dim)}
+  .meter{height:8px;background:#222834;border-radius:5px;overflow:hidden;flex:1;min-width:110px}
+  .meter > i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3ecf8e,#ffb84d 75%,#ff6b6b);
+             transition:width .06s linear}
+  .chips{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}
+  .chip{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-size:12.5px}
+  .chip b{font-weight:600;font-variant-numeric:tabular-nums}
+  .banner{border-radius:10px;padding:11px 13px;font-size:13px;margin:10px 0}
+  .banner.ok{background:rgba(62,207,142,.12);border:1px solid rgba(62,207,142,.35);color:#9ff0c8}
+  .banner.bad{background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.35);color:#ffb3b3}
+  .banner ul{margin:6px 0 0;padding-left:18px}
+  .clip{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:var(--panel2);margin-top:10px}
+  .clip.pick{border-color:var(--accent)}
+  .clip .head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;font-size:13.5px}
+  .badge{font-size:11.5px;padding:2px 8px;border-radius:999px;background:rgba(91,140,255,.16);
+         color:#a9c4ff;border:1px solid rgba(91,140,255,.35)}
+  .clip .body{font-size:12.5px;color:#c6cee0;line-height:1.65;margin-bottom:8px}
+  audio{width:100%;height:34px;filter:invert(.92) hue-rotate(180deg)}
+  .abrow{display:flex;align-items:center;gap:11px;margin:9px 0}
+  .abtag{font-size:11.5px;color:var(--dim);min-width:52px;text-align:right}
+  .abtag.synth{color:#a9c4ff}
+  #sampleText{font-size:12.5px;color:var(--dim);line-height:1.7;margin:10px 0 0;
+              border-left:2px solid var(--line);padding-left:11px}
+  .bar{height:9px;background:#222834;border-radius:6px;overflow:hidden;margin:12px 0 8px}
+  .bar > i{display:block;height:100%;width:0;background:linear-gradient(90deg,#5b8cff,#3ecf8e);
+           transition:width .4s ease;border-radius:6px}
+  .stagerow{display:flex;justify-content:space-between;font-size:13px;color:var(--dim)}
+  #log{background:#0b0d11;border:1px solid var(--line);border-radius:10px;padding:11px 13px;
+       font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9fb3c8;
+       max-height:190px;overflow:auto;white-space:pre-wrap;margin:12px 0 0}
+  #log .warn{color:var(--warn)} #log .bad{color:#ffb3b3} #log .ok{color:#9ff0c8}
+  video{width:100%;border-radius:12px;background:#000;margin-bottom:14px}
+  a.dl{display:inline-block;text-decoration:none;color:var(--accent);border:1px solid var(--line);
+       background:var(--panel2);border-radius:9px;padding:9px 14px;font-size:13px;margin:0 8px 8px 0}
+  a.dl:hover{border-color:#3d4553}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--dim);font-weight:500;font-size:12px}
+  tr.jrow{cursor:pointer}
+  tr.jrow:hover td{background:#191d25}
+  .pill{font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .pill.done{color:#9ff0c8;border-color:rgba(62,207,142,.4);background:rgba(62,207,142,.1)}
+  .pill.running,.pill.queued{color:#a9c4ff;border-color:rgba(91,140,255,.4);background:rgba(91,140,255,.1)}
+  .pill.failed{color:#ffb3b3;border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.08)}
+  .pill.interrupted{color:var(--warn);border-color:rgba(255,184,77,.4);background:rgba(255,184,77,.1)}
+  .spin{display:inline-block;width:12px;height:12px;border:2px solid #3d4553;border-top-color:var(--accent);
+        border-radius:50%;animation:sp .7s linear infinite;vertical-align:-1px;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  details summary{cursor:pointer;color:var(--dim);font-size:12.5px;margin-top:10px}
+  #recScript{font-size:14.5px;line-height:1.95;white-space:pre-wrap;color:#dfe5ee;
+             background:#12151b;border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:9px;
+             max-height:220px;overflow:auto}
+  .foot{color:#5f6875;font-size:12px;margin-top:26px;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>slidecast studio</h1>
+      <div class="sub">上传语料 → 选音色（可用自己的声音）→ 出片 → 在线看成果</div>
+    </div>
+  </header>
+
+  <section class="step active" id="step1">
+    <h2><span class="num">1</span>上传语料</h2>
+    <div id="drop">
+      <div class="big">把文件拖进来，或点这里选择</div>
+      <div class="hint">PDF / Word / PPT / Markdown / TXT / HTML / CSV / 视频 / 音频，单文件 ≤ 2GB</div>
+    </div>
+    <input id="file" type="file" style="display:none">
+    <div id="fileCard" style="display:none"></div>
+    <div class="hint" id="upStatus" style="margin-top:10px"></div>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="num">2</span>选音色</h2>
+    <div class="tabs">
+      <div class="tab active" data-tab="edge">预置音色</div>
+      <div class="tab" data-tab="clone">克隆我的声音</div>
+    </div>
+
+    <div id="tab-edge">
+      <div class="grid" id="edgeGrid"></div>
+      <div class="hint" style="margin-top:8px">edge-tts，秒出，不需要任何模型。</div>
+    </div>
+
+    <div id="tab-clone" style="display:none">
+      <div class="grouphd">已切好的参考片段（点一段当音色，或先试听）</div>
+      <div class="grid" id="cloneGrid"></div>
+      <div class="hint" id="cloneHint" style="margin-top:8px"></div>
+
+      <div id="recWrap" style="margin-top:18px">
+        <div class="grouphd">录一段新声音<b id="recToggle" style="cursor:pointer;color:var(--accent);font-weight:400">（展开）</b></div>
+        <div id="recBody" style="display:none">
+          <div class="field" style="margin-top:6px">
+            <button id="recBtn" class="rec">● 开始录音</button>
+            <div id="recTimer" class="timer low">00:00</div>
+            <div class="meter"><i id="recLevel"></i></div>
+          </div>
+          <div class="hint" id="recHint" style="margin-top:9px">
+            照着下面的稿子念，读到 30 秒以上再停；安静房间、离麦 20–30cm、一字不差。
+          </div>
+          <details><summary>看朗读稿</summary><div id="recScript">加载中…</div></details>
+          <details><summary>已经有录音文件？直接上传（m4a / mp3 / wav / webm）</summary>
+            <input id="recFile" type="file" accept="audio/*" style="margin-top:9px;color:var(--dim);font-size:13px">
+          </details>
+          <div id="checkBox" style="display:none">
+            <div class="chips" id="checkChips"></div>
+            <div id="checkVerdict"></div>
+            <button id="splitBtn" class="primary" style="margin-top:6px">切成克隆参考片段</button>
+            <span class="hint" id="splitHint" style="margin-left:10px">本地 ASR，约 20–40 秒</span>
+          </div>
+          <div id="newClips"></div>
+        </div>
+      </div>
+
+      <div id="samplePanel" style="display:none;margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
+        <div class="grouphd" style="margin-top:0">试听验收 <span class="hint">合成语音，不是实录</span></div>
+        <div id="sampleStatus" class="hint"></div>
+        <div id="samplePlayers" style="display:none">
+          <div class="abrow"><span class="abtag">参考原声</span><audio id="refAudio" controls preload="none"></audio></div>
+          <div class="abrow"><span class="abtag synth">合成结果</span><audio id="synthAudio" controls preload="none"></audio></div>
+          <div id="sampleText"></div>
+          <div class="chips" id="sampleChips"></div>
+          <div class="field" style="margin-top:8px">
+            <button id="acceptBtn" class="primary">✅ 像，就用这段</button>
+            <button id="rejectBtn">❌ 不像，换一段</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>目标时长 <input id="minutes" type="number" min="1" max="20" value="3"> 分钟</label>
+      <label>讲稿模式
+        <select id="mode">
+          <option value="auto">auto（有 LLM 就重写，没有就按原文）</option>
+          <option value="script">script（原文直接念，最稳）</option>
+          <option value="llm">llm（强制重写讲稿）</option>
+        </select>
+      </label>
+    </div>
+    <div class="field" style="margin-top:16px">
+      <button id="startBtn" class="primary" disabled>开始出片</button>
+      <span class="hint" id="cfgHint">先上传文件</span>
+    </div>
+  </section>
+
+  <section class="step" id="step3">
+    <h2><span class="num">3</span>出片中</h2>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="stagerow"><span id="stage">—</span><span id="pct">0%</span></div>
+    <div id="log"></div>
+    <div class="field" style="margin-top:12px">
+      <button id="stopBtn" class="danger">中止</button>
+      <span class="hint" id="elapsed"></span>
+    </div>
+  </section>
+
+  <section class="step" id="step4">
+    <h2><span class="num">4</span>成果验收</h2>
+    <video id="video" controls playsinline preload="metadata"></video>
+    <div class="chips" id="resultChips"></div>
+    <div id="downloads"></div>
+    <div class="field">
+      <button id="againBtn">用同样配置重跑</button>
+      <button id="newBtn">换个文件</button>
+      <button id="delBtn" class="danger">删除这个任务</button>
+    </div>
+  </section>
+
+  <section class="step active" id="step0">
+    <h2><span class="num">·</span>历史任务</h2>
+    <table>
+      <thead><tr><th>文件</th><th>状态</th><th>进度</th><th>时长</th><th></th></tr></thead>
+      <tbody id="jobsBody"><tr><td colspan="5" class="hint">还没有任务</td></tr></tbody>
+    </table>
+  </section>
+
+  <div class="foot">
+    所有产物都在本机：<code>jobs/&lt;jobid&gt;/day/</code>（out.mp4 / deck.pptx / deck.json / build/subs.srt），
+    参考音频在 <code>voices/</code>。服务无鉴权、只听 127.0.0.1；要跨机访问走 SSH 隧道。
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = {job:null, voices:null, voice:null, logFrom:0, timer:null, t0:0};
+window.__studio = state;
+
+const fmtSize = b => b>1e9 ? (b/1e9).toFixed(1)+' GB' : b>1e6 ? (b/1e6).toFixed(1)+' MB' : (b/1e3).toFixed(0)+' KB';
+const fmtDur = s => Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
+
+function setStep(n){
+  ['step1','step2','step3','step4'].forEach((id,i)=>{
+    const el=$('#'+id); el.classList.toggle('active', i+1===n); el.classList.toggle('done', i+1<n);
+  });
+}
+
+async function loadVoices(){
+  const v = await (await fetch('/api/voices')).json();
+  state.voices = v;
+  const eg = $('#edgeGrid'); eg.innerHTML = '';
+  v.edge.forEach((vo,i)=>{
+    const el = document.createElement('div');
+    el.className = 'vcard' + (i===0 && !state.voice ? ' sel' : '');
+    el.innerHTML = `<div class="radio"></div><div><b>${vo.label.split(' · ')[0]}</b>
+        <span>${vo.label.split(' · ')[1]||''}<br>${vo.id}</span></div>`;
+    el.onclick = ()=>{
+      eg.querySelectorAll('.vcard').forEach(x=>x.classList.remove('sel'));
+      el.classList.add('sel');
+      $('#cloneGrid').querySelectorAll('.vcard').forEach(x=>x.classList.remove('sel'));
+      state.voice = {engine:'edge', voice: vo.id};
+      updateCfgHint();
+    };
+    eg.append(el);
+    if (i===0 && !state.voice) state.voice = {engine:'edge', voice: vo.id};
+  });
+
+  const cg = $('#cloneGrid'); cg.innerHTML = '';
+  if (!v.clone_refs.length){
+    $('#cloneHint').textContent = '还没有参考片段 —— 下面录一段，或者上传已有的录音。';
+  } else {
+    $('#cloneHint').textContent = '这些是从你的录音里切出来的原始片段（不是合成）。';
+    v.clone_refs.forEach(r=>{
+      const el = document.createElement('div');
+      el.className = 'vcard';
+      el.innerHTML = `<div class="radio"></div><div><b>${r.name}</b>
+          <span>${r.dur}s · ${r.chars} 字 · ${r.rate} 字/秒</span></div>`;
+      const btn = document.createElement('button');
+      btn.className='sm'; btn.textContent='试听'; btn.style.marginTop='6px';
+      btn.onclick = e => { e.stopPropagation(); previewClip(r.name); };
+      el.onclick = ()=>{
+        cg.querySelectorAll('.vcard').forEach(x=>x.classList.remove('sel'));
+        $('#edgeGrid').querySelectorAll('.vcard').forEach(x=>x.classList.remove('sel'));
+        el.classList.add('sel');
+        state.voice = {engine:'f5', ref:r.ref, ref_text:r.ref_text};
+        updateCfgHint();
+      };
+      el.querySelector('div:last-child').append(btn);
+      cg.append(el);
+    });
+  }
+  $('#recScript').textContent = (v.script||'').replace(/^#.*$/gm,'').trim() || '(缺 voices/ref.txt)';
+  updateCfgHint();
+}
+
+function updateCfgHint(){
+  $('#startBtn').disabled = !(state.job && state.voice);
+  if (!state.job) $('#cfgHint').textContent = '先上传文件';
+  else if (!state.voice) $('#cfgHint').textContent = '选一个音色';
+  else $('#cfgHint').textContent = state.voice.engine==='edge'
+      ? '预置音色 · 大约 30–60 秒出片'
+      : '克隆音色 · 每页跑一次 f5，3 分钟片约 2–4 分钟';
+}
+
+document.querySelectorAll('.tab').forEach(t=>{
+  t.onclick = ()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    const clone = t.dataset.tab === 'clone';
+    $('#tab-edge').style.display = clone ? 'none' : 'block';
+    $('#tab-clone').style.display = clone ? 'block' : 'none';
+  };
+});
+
+let mediaRecorder=null, chunks=[], stream=null, actx=null, rafId=null, tId=null, t0=0;
+
+$('#recToggle').onclick = () => {
+  const b = $('#recBody');
+  const open = b.style.display === 'none';
+  b.style.display = open ? 'block' : 'none';
+  $('#recToggle').textContent = open ? '（收起）' : '（展开）';
+};
+
+$('#recBtn').onclick = () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') { stopRec(); return; }
+  startRec();
+};
+
+async function startRec(){
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+  }catch(e){
+    $('#recHint').innerHTML = '<span class="hint err">拿不到麦克风：'+e.message+
+      ' —— 要用 http://localhost 或 https 打开（局域网 IP 走 http 会被浏览器拒绝）</span>';
+    return;
+  }
+  const mime = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  mediaRecorder = new MediaRecorder(stream, mime?{mimeType:mime}:undefined);
+  chunks = [];
+  mediaRecorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  mediaRecorder.onstop = ()=>{
+    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+    const blob = new Blob(chunks, {type: mime||'audio/webm'});
+    stream.getTracks().forEach(t=>t.stop());
+    cancelAnimationFrame(rafId); $('#recLevel').style.width='0%';
+    $('#recBtn').textContent='● 重新录音'; $('#recBtn').className='rec'; $('#recBtn').disabled=false;
+    uploadTake(blob, 'rec.'+ext);
+  };
+  mediaRecorder.start();
+  actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+  const src = actx.createMediaStreamSource(stream);
+  const an = actx.createAnalyser(); an.fftSize=1024; src.connect(an);
+  const buf = new Uint8Array(an.fftSize);
+  const draw = ()=>{
+    an.getByteTimeDomainData(buf);
+    let peak=0; for(let i=0;i<buf.length;i++) peak=Math.max(peak, Math.abs(buf[i]-128)/128);
+    $('#recLevel').style.width = Math.min(100, peak*140)+'%';
+    rafId = requestAnimationFrame(draw);
+  };
+  draw();
+  $('#recBtn').textContent='■ 停止并体检'; $('#recBtn').className='primary';
+  $('#recHint').textContent='正在录音…读到 30 秒以上再停。';
+  t0 = Date.now();
+  tId = setInterval(()=>{
+    const s=(Date.now()-t0)/1000, el=$('#recTimer');
+    el.textContent = fmtDur(s); el.className = 'timer ' + (s>=28?'good':'low');
+  }, 100);
+}
+
+function stopRec(){
+  if (mediaRecorder && mediaRecorder.state!=='inactive') mediaRecorder.stop();
+  clearInterval(tId);
+}
+
+async function uploadTake(blob, filename){
+  $('#recHint').innerHTML='<span class="spin"></span>上传并体检中…';
+  const r = await fetch('/api/record', {method:'POST', body:blob,
+    headers:{'Content-Type':'application/octet-stream','X-Filename':filename}});
+  const j = await r.json();
+  if (j.error){ $('#recHint').innerHTML='<span class="hint err">'+j.error+'</span>'; return; }
+  $('#recHint').textContent = '录好了，看下面的体检结果。';
+  renderCheck(j);
+}
+
+function chip(label, value, unit=''){
+  const d = document.createElement('div'); d.className='chip';
+  d.innerHTML = `<span style="color:#9aa4b2">${label} </span><b>${value ?? '—'}${unit}</b>`;
+  return d;
+}
+
+function renderCheck(rep){
+  $('#checkBox').style.display='block';
+  const c=$('#checkChips'); c.innerHTML='';
+  c.append(chip('时长', rep.duration, ' s'), chip('响度', rep.lufs, ' LUFS'),
+           chip('真峰值', rep.true_peak, ' dBTP'), chip('信噪比', rep.snr, ' dB'),
+           chip('语速', rep.speech_rate, ' 字/秒'));
+  const v=$('#checkVerdict'); v.innerHTML='';
+  const d=document.createElement('div');
+  d.className = 'banner ' + (rep.ok?'ok':'bad');
+  d.innerHTML = rep.ok ? '✅ 达标，可以往下切片段。' : '❌ 建议重录后再切。';
+  if ((rep.warnings||[]).length)
+    d.innerHTML += '<ul>'+rep.warnings.map(w=>`<li>${w}</li>`).join('')+'</ul>';
+  v.append(d);
+  $('#splitBtn').disabled = !(rep.duration >= 8);
+}
+
+$('#recFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('#recBody').style.display='block';
+  $('#recToggle').textContent='（收起）';
+  uploadTake(f, f.name);
+};
+
+$('#splitBtn').onclick = async () => {
+  $('#splitBtn').disabled = true;
+  $('#splitHint').innerHTML='<span class="spin"></span>ASR 切分中…（首次加载模型约 20–40 秒）';
+  const r = await fetch('/api/split', {method:'POST'});
+  const j = await r.json();
+  $('#splitBtn').disabled = false;
+  $('#splitHint').textContent = '本地 ASR，约 20–40 秒';
+  if (j.error){ $('#splitHint').textContent = '失败：'+j.error; return; }
+  renderNewClips(j);
+  await loadVoices();
+};
+
+function renderNewClips(j){
+  const box = $('#newClips'); box.innerHTML='';
+  (j.clips||[]).forEach(c=>{
+    const el=document.createElement('div');
+    el.className='clip' + (c.recommended?' pick':'');
+    el.innerHTML = `<div class="head"><div><b>${c.name}</b>
+        <span class="hint">· ${c.dur}s · ${c.chars} 字 · ${c.rate} 字/秒</span></div>
+        ${c.recommended?'<span class="badge">推荐</span>':''}</div>
+      <div class="body">${c.body||''}</div>
+      <audio controls preload="none" src="/api/clip/${c.name}"></audio>
+      <div class="field" style="margin-top:9px">
+        <button class="primary sm" data-prev="${c.name}">试听验收这段</button>
+      </div>`;
+    box.append(el);
+  });
+  box.querySelectorAll('[data-prev]').forEach(b=>{ b.onclick = ()=> previewClip(b.dataset.prev); });
+}
+
+let pendingClip = null;
+let pendingSample = '';
+
+async function previewClip(name){
+  pendingClip = name;
+  const panel = $('#samplePanel');
+  panel.style.display='block';
+  $('#samplePlayers').style.display='none';
+  $('#sampleStatus').innerHTML='<span class="spin"></span>用这段参考合成试听…（f5 首次加载模型约 20–30 秒）';
+  panel.scrollIntoView({behavior:'smooth', block:'nearest'});
+  let j;
+  try{
+    const r = await fetch('/api/preview?name='+encodeURIComponent(name), {method:'POST'});
+    j = await r.json();
+  }catch(e){ $('#sampleStatus').textContent='请求失败：'+e.message; return; }
+  if (j.error){ $('#sampleStatus').textContent = j.error; return; }
+  $('#sampleStatus').textContent='';
+  $('#samplePlayers').style.display='block';
+  $('#refAudio').src = '/api/clip/'+name;
+  $('#synthAudio').src = j.sample_url;
+  pendingSample = j.sample || '';
+  $('#sampleText').textContent = '试听文本：'+j.text;
+  const c=$('#sampleChips'); c.innerHTML='';
+  c.append(chip('试听时长', j.duration, ' s'),
+           chip('合成耗时', j.elapsed, ' s'+(j.cached?'（缓存）':'')),
+           chip('引擎', j.engine, ''));
+  $('#acceptBtn').disabled=false;
+}
+
+$('#acceptBtn').onclick = async ()=>{
+  if (!pendingClip) return;
+  const r = await fetch('/api/accept?name='+encodeURIComponent(pendingClip)+
+    '&sample='+encodeURIComponent(pendingSample), {method:'POST'});
+  const j = await r.json();
+  if (j.error){ alert(j.error); return; }
+  $('#acceptBtn').disabled=true;
+  $('#sampleStatus').innerHTML='<span style="color:#9ff0c8">✅ 已选定 '+pendingClip+'，下面出片就用它。</span>';
+  state.voice = {engine:'f5', ref:j.clip, ref_text:j.text};
+  $('#cloneGrid').querySelectorAll('.vcard').forEach(x=>{
+    x.classList.toggle('sel', x.textContent.includes(pendingClip.replace('.wav','')));
+  });
+  $('#edgeGrid').querySelectorAll('.vcard').forEach(x=>x.classList.remove('sel'));
+  updateCfgHint();
+};
+
+$('#rejectBtn').onclick = ()=>{ $('#samplePanel').style.display='none'; };
+
+async function upload(file){
+  const ext = '.'+(file.name.split('.').pop()||'').toLowerCase();
+  $('#upStatus').textContent='上传中…';
+  const r = await fetch('/api/upload', {method:'POST', body:file,
+    headers:{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(file.name)}});
+  const j = await r.json();
+  if (j.error){ $('#upStatus').innerHTML='<span class="hint err">'+j.error+'</span>'; return; }
+  $('#upStatus').textContent='';
+  state.job = j.job;
+  $('#fileCard').style.display='block';
+  $('#fileCard').innerHTML = `<div class="filecard"><div class="ico">${ext.replace('.','').toUpperCase().slice(0,4)}</div>
+      <div><b>${j.job.filename}</b><div class="meta">${fmtSize(j.size)} · 任务 ${j.job.id}</div></div></div>`;
+  setStep(2); updateCfgHint(); refreshJobs();
+}
+
+const drop=$('#drop');
+drop.onclick = ()=> $('#file').click();
+$('#file').onchange = e => { if (e.target.files[0]) upload(e.target.files[0]); };
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('hot');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('hot');}));
+drop.addEventListener('drop', e=>{ if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
+
+$('#startBtn').onclick = async ()=>{
+  if (!state.job || !state.voice) return;
+  const cfg = Object.assign({}, state.voice, {
+    minutes: +$('#minutes').value || 3, mode: $('#mode').value});
+  $('#startBtn').disabled = true;
+  const r = await fetch(`/api/jobs/${state.job.id}/start`, {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify(cfg)});
+  const j = await r.json();
+  if (j.error){ alert(j.error); $('#startBtn').disabled=false; return; }
+  state.job = j; state.logFrom = 0; state.t0 = Date.now();
+  $('#log').textContent='';
+  setStep(3); poll();
+};
+
+$('#stopBtn').onclick = async ()=>{
+  if (state.job) await fetch(`/api/jobs/${state.job.id}/stop`, {method:'POST'});
+};
+
+function appendLog(lines){
+  const box=$('#log');
+  const bottom = box.scrollHeight-box.scrollTop-box.clientHeight < 40;
+  for (const l of lines){
+    const cls = /!!|Traceback|Error|错误|失败/.test(l) ? 'bad'
+              : /\[script|兜底|⚠/.test(l) ? 'warn'
+              : /✓|完成|TTS done|built/.test(l) ? 'ok' : '';
+    const d=document.createElement('div');
+    if (cls) d.className=cls;
+    d.textContent=l; box.append(d);
+  }
+  if (bottom) box.scrollTop = box.scrollHeight;
+}
+
+async function poll(){
+  clearTimeout(state.timer);
+  if (!state.job) return;
+  const j = await (await fetch(`/api/jobs/${state.job.id}?from=${state.logFrom}`)).json();
+  state.job = Object.assign(state.job, j);
+  if (j.log && j.log.length){ appendLog(j.log); state.logFrom = j.log_total; }
+  if (j.error && j.status !== 'done') appendLog(['!! '+j.error]);
+  $('#bar').style.width = (j.progress||0)+'%';
+  $('#stage').textContent = j.stage || '—';
+  $('#pct').textContent = (j.progress||0)+'%';
+  if (state.t0) $('#elapsed').textContent = '已用 '+fmtDur((Date.now()-state.t0)/1000);
+
+  if (j.status === 'done'){ showResult(j); refreshJobs(); return; }
+  if (['failed','canceled','interrupted'].includes(j.status)){
+    $('#stage').textContent = {failed:'失败',canceled:'已取消',interrupted:'上次中断'}[j.status];
+    $('#startBtn').disabled = false; refreshJobs(); return;
+  }
+  state.timer = setTimeout(poll, 1200);
+}
+
+function showResult(j){
+  setStep(4);
+  const v=$('#video'); v.src=j.video; v.load();
+  const c=$('#resultChips'); c.innerHTML='';
+  const add=(k,val)=>{const d=document.createElement('div');d.className='chip';
+    d.innerHTML=`<span style="color:#9aa4b2">${k} </span><b>${val}</b>`;c.append(d);};
+  add('时长', fmtDur(j.result.duration||0));
+  add('体积', (j.result.size_mb||0)+' MB');
+  add('音色', (j.config.engine==='edge') ? (j.config.voice||'')
+      : ('克隆 · '+(j.config.ref||'').split('/').pop()));
+  add('语料', j.filename);
+  const d=$('#downloads'); d.innerHTML='';
+  [['mp4',j.video],['pptx',j.pptx],['字幕 srt',j.subs],['deck.json',j.deck]].forEach(([label,url])=>{
+    if (!url) return;
+    const a=document.createElement('a');
+    a.className='dl'; a.href=url;
+    a.download = j.filename.replace(/\.[^.]+$/,'')+'-'+label.replace(/\s/g,'');
+    a.textContent='⬇ '+label; d.append(a);
+  });
+}
+
+$('#againBtn').onclick = ()=> setStep(2);
+$('#newBtn').onclick = ()=>{
+  state.job=null; $('#fileCard').style.display='none'; $('#file').value='';
+  setStep(1); updateCfgHint();
+};
+$('#delBtn').onclick = async ()=>{
+  if (!state.job || !confirm('删除这个任务的全部产物？')) return;
+  await fetch(`/api/jobs/${state.job.id}`, {method:'DELETE'});
+  state.job=null; $('#fileCard').style.display='none'; setStep(1); updateCfgHint(); refreshJobs();
+};
+
+async function refreshJobs(){
+  const {jobs} = await (await fetch('/api/jobs')).json();
+  const body=$('#jobsBody');
+  if (!jobs.length){ body.innerHTML='<tr><td colspan="5" class="hint">还没有任务</td></tr>'; return; }
+  body.innerHTML='';
+  const label={uploaded:'待配置',queued:'排队',running:'渲染中',done:'完成',failed:'失败',canceled:'取消',interrupted:'中断'};
+  jobs.forEach(j=>{
+    const tr=document.createElement('tr'); tr.className='jrow';
+    tr.innerHTML = `<td>${j.filename}</td>
+      <td><span class="pill ${j.status}">${label[j.status]||j.status}</span></td>
+      <td>${j.progress||0}%</td>
+      <td>${j.result&&j.result.duration?fmtDur(j.result.duration):'—'}</td>
+      <td class="hint">${new Date(j.created*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>`;
+    tr.onclick = ()=>{
+      state.job=j;
+      $('#fileCard').style.display='block';
+      $('#fileCard').innerHTML=`<div class="filecard"><div class="ico">FILE</div>
+        <div><b>${j.filename}</b><div class="meta">任务 ${j.id} · ${label[j.status]||j.status}</div></div></div>`;
+      if (j.status==='done' && j.video) showResult(j);
+      else if (['running','queued'].includes(j.status)){ setStep(3); state.logFrom=0; $('#log').textContent=''; poll(); }
+      else setStep(2);
+      updateCfgHint();
+    };
+    body.append(tr);
+  });
+}
+
+loadVoices();
+refreshJobs();
+setInterval(()=>{ if(!state.job || ['uploaded','done','failed','canceled','interrupted'].includes(state.job.status)) refreshJobs(); }, 5000);
+</script>
+</body>
+</html>
