@@ -12,7 +12,10 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);
        font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
-  .wrap{max-width:940px;margin:0 auto;padding:26px 20px 72px}
+  .shell{max-width:1290px;margin:0 auto;padding:26px 20px 72px;
+         display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:22px;align-items:start}
+  .wrap{min-width:0}
+  .side{position:sticky;top:26px}
   header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
   h1{font-size:21px;margin:0;font-weight:650}
   .sub{color:var(--dim);font-size:13px;margin-top:3px}
@@ -105,11 +108,23 @@
   a.dl{display:inline-block;text-decoration:none;color:var(--accent);border:1px solid var(--line);
        background:var(--panel2);border-radius:9px;padding:9px 14px;font-size:13px;margin:0 8px 8px 0}
   a.dl:hover{border-color:#3d4553}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}
-  th{color:var(--dim);font-weight:500;font-size:12px}
-  tr.jrow{cursor:pointer}
-  tr.jrow:hover td{background:#191d25}
+  .side .step{margin-bottom:0;display:flex;flex-direction:column;max-height:calc(100vh - 52px)}
+  .side .step h2{margin-bottom:12px;flex:none}
+  .jobs{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;padding-right:2px}
+  .job{border:1px solid var(--line);border-radius:11px;padding:10px 11px;background:var(--panel2);
+       cursor:pointer;transition:.15s;flex:none}
+  .job:hover{border-color:#3d4553;background:#242a35}
+  .job .jt{display:flex;align-items:center;gap:8px}
+  .job .jname{font-size:13px;font-weight:600;flex:1;min-width:0;overflow:hidden;
+              text-overflow:ellipsis;white-space:nowrap}
+  .job .jt .pill{flex:none}
+  .job .jbar{height:3px;border-radius:2px;background:#222834;overflow:hidden;margin:7px 0 6px}
+  .job .jbar > i{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .3s}
+  .job.done .jbar > i{background:rgba(62,207,142,.75)}
+  .job.failed .jbar > i,.job.canceled .jbar > i{background:rgba(255,107,107,.8)}
+  .job.interrupted .jbar > i{background:rgba(255,184,77,.8)}
+  .job .jm{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--dim);
+           font-variant-numeric:tabular-nums}
   .pill{font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
   .pill.done{color:#9ff0c8;border-color:rgba(62,207,142,.4);background:rgba(62,207,142,.1)}
   .pill.running,.pill.queued{color:#a9c4ff;border-color:rgba(91,140,255,.4);background:rgba(91,140,255,.1)}
@@ -123,9 +138,16 @@
              background:#12151b;border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:9px;
              max-height:220px;overflow:auto}
   .foot{color:#5f6875;font-size:12px;margin-top:26px;line-height:1.8}
+  @media(max-width:920px){
+    .shell{grid-template-columns:1fr;gap:16px;padding:18px 14px 56px}
+    .side{position:static}
+    .side .step{max-height:none}
+    .jobs{overflow:visible}
+  }
 </style>
 </head>
 <body data-title-key="app.title">
+<div class="shell">
 <div class="wrap">
   <header>
     <div>
@@ -250,16 +272,15 @@
     </div>
   </section>
 
-  <section class="step active" id="step0">
-    <h2><span class="num">·</span><span data-i18n="hist.title"></span></h2>
-    <table>
-      <thead><tr><th data-i18n="hist.file"></th><th data-i18n="hist.status"></th>
-        <th data-i18n="hist.progress"></th><th data-i18n="hist.duration"></th><th></th></tr></thead>
-      <tbody id="jobsBody"><tr><td colspan="5" class="hint" data-i18n="hist.empty"></td></tr></tbody>
-    </table>
-  </section>
-
   <div class="foot" data-i18n="foot.text" data-i18n-html></div>
+</div>
+
+<aside class="side">
+  <section class="step active" id="step0">
+    <h2><span data-i18n="hist.title"></span></h2>
+    <div class="jobs" id="jobsBody"><div class="hint" data-i18n="hist.empty"></div></div>
+  </section>
+</aside>
 </div>
 
 <script src="/i18n.js"></script>
@@ -278,6 +299,13 @@ function setStep(n){
   ['step1','step2','step3','step4'].forEach((id,i)=>{
     const el=$('#'+id); el.classList.toggle('active', i+1===n); el.classList.toggle('done', i+1<n);
   });
+}
+
+function focusStep(id){
+  const el = $('#'+id);
+  if (!el) return;
+  const y = el.getBoundingClientRect().top + window.scrollY - 16;
+  window.scrollTo({top: Math.max(0, y), behavior:'smooth'});
 }
 
 function chip(labelKey, value, suffix=''){
@@ -674,26 +702,34 @@ $('#delBtn').onclick = async ()=>{
 async function refreshJobs(){
   const {jobs} = await (await I18N.api('/api/jobs')).json();
   const body=$('#jobsBody');
-  if (!jobs.length){ body.innerHTML=`<tr><td colspan="5" class="hint">${t('hist.empty')}</td></tr>`; return; }
+  if (!jobs.length){ body.innerHTML=`<div class="hint">${t('hist.empty')}</div>`; return; }
+  const scrollTop = body.scrollTop;
   body.innerHTML='';
   const locale = I18N.lang === 'zh' ? 'zh-CN' : 'en-GB';
+  const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   jobs.forEach(j=>{
-    const tr=document.createElement('tr'); tr.className='jrow';
-    tr.innerHTML = `<td>${j.filename}</td>
-      <td><span class="pill ${j.status}">${t('status.'+j.status) || j.status}</span></td>
-      <td>${j.progress||0}%</td>
-      <td>${j.result&&j.result.duration?fmtDur(j.result.duration):'—'}</td>
-      <td class="hint">${new Date(j.created*1000).toLocaleString(locale,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>`;
-    tr.onclick = ()=>{
+    const el=document.createElement('div');
+    el.className='job '+j.status;
+    const pct = Math.max(0, Math.min(100, j.progress||0));
+    const len = j.result && j.result.duration ? fmtDur(j.result.duration) : pct+'%';
+    el.innerHTML = `<div class="jt"><b class="jname" title="${esc(j.filename)}">${esc(j.filename)}</b>
+        <span class="pill ${j.status}">${t('status.'+j.status) || j.status}</span></div>
+      <div class="jbar"><i style="width:${pct}%"></i></div>
+      <div class="jm"><span>${len}</span>
+        <span>${new Date(j.created*1000).toLocaleString(locale,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></div>`;
+    el.onclick = ()=>{
       state.job=j;
       renderFileCard(j, 'FILE', t('status.'+j.status) || j.status);
-      if (j.status==='done' && j.video) showResult(j);
-      else if (['running','queued'].includes(j.status)){ setStep(3); state.logFrom=0; $('#log').textContent=''; poll(); }
+      let target = 'step2';
+      if (j.status==='done' && j.video){ showResult(j); target='step4'; }
+      else if (['running','queued'].includes(j.status)){ setStep(3); state.logFrom=0; $('#log').textContent=''; poll(); target='step3'; }
       else setStep(2);
       updateCfgHint();
+      focusStep(target);
     };
-    body.append(tr);
+    body.append(el);
   });
+  body.scrollTop = scrollTop;
 }
 
 /* ---------------------------------------------------------------- language switch */
