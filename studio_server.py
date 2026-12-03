@@ -599,11 +599,14 @@ def main() -> int:
     n = len(JOBS_DB)
 
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"studio 已启动：http://127.0.0.1:{args.port}")
-    if not _is_loopback(args.host):
+    if _is_loopback(args.host):
+        print(f"studio 已启动：http://127.0.0.1:{args.port}")
+    else:
+        print(f"studio 已监听：{args.host}:{args.port}（对外）")
         ip = args.host if args.host != "0.0.0.0" else lan_ip()
         tail = f"/?t={TOKEN}" if TOKEN else "/"
         print(f"  局域网：http://{ip}:{args.port}{tail}")
+        print(f"  本机：  http://127.0.0.1:{args.port}（源地址是回环，免令牌）")
         if TOKEN:
             print(f"  令牌：{TOKEN}（也可用 SLIDECAST_TOKEN 固定，或请求头 X-Token）")
         print("  !! 浏览器只把 localhost 当安全上下文：从这个地址打开，麦克风录音会被浏览器拒绝。")
