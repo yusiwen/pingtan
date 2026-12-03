@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import json
 import re
 import shutil
@@ -33,7 +34,16 @@ PY = sys.executable
 VOICES = HERE / "voices"
 TAKES = VOICES / "takes"
 REFS = VOICES / "refs"
+SAMPLES = VOICES / "samples"
 SCRIPT = VOICES / "ref.txt"
+
+# 验收用的试听文本：故意和朗读稿不同（否则听不出是"克隆"还是"回放"），
+# 中间带数字和分句，顺便暴露吃字/卡顿
+SAMPLE_TEXT = (
+    "这一页我主要讲三件事。第一，问题到底出在哪里；第二，怎么判断严重程度；"
+    "第三，由谁来跟进。这个月的转化率是百分之十二点八，比上个月提高了三个百分点。"
+    "如果听完觉得音色和语速都接近你本人，就可以直接拿去给整份课件配音了。"
+)
 PAGE = HERE / "web" / "recorder.html"
 
 CLIP_RE = re.compile(r"^clip\d+\.(wav|txt)$")
@@ -162,6 +172,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("片段不存在", 404)
             ctype = "audio/wav" if name.endswith(".wav") else "text/plain; charset=utf-8"
             return self._range_file(f, ctype)
+        if p.startswith("/api/sample/"):
+            name = urllib.parse.unquote(p.rsplit("/", 1)[-1])
+            if not re.match(r"^sample-\w+-\w+\.wav$", name):
+                return self._err("非法文件名", 400)
+            f = SAMPLES / name
+            if not f.exists():
+                return self._err("试听不存在", 404)
+            return self._range_file(f, "audio/wav")
         if p.startswith("/api/take/"):
             name = urllib.parse.unquote(p.rsplit("/", 1)[-1])
             if not re.match(r"^take-[\w.\-]+$", name):
@@ -202,6 +220,63 @@ class Handler(BaseHTTPRequestHandler):
             rep = run_json([PY, str(HERE / "ref_cutter.py"), str(src),
                             "--script", str(SCRIPT), "--outdir", str(REFS), "--json"])
             return self._json(rep)
+
+        if u.path == "/api/preview":
+            name = (q.get("name") or [""])[0]
+            if not CLIP_RE.match(name) or not name.endswith(".wav"):
+                return self._err("非法片段名")
+            clip = REFS / name
+            txt = REFS / (clip.stem + ".txt")
+            if not clip.exists() or not txt.exists():
+                return self._err("片段不存在", 404)
+            # 同一段参考 + 同一试听文本只合成一次（f5 每轮要重载模型，别浪费）
+            key = hashlib.sha1(
+                (SAMPLE_TEXT + clip.name + str(clip.stat().st_size)).encode()).hexdigest()[:8]
+            SAMPLES.mkdir(parents=True, exist_ok=True)
+            dst = SAMPLES / f"sample-{clip.stem}-{key}.wav"
+            t0 = time.time()
+            cached = dst.exists()
+            if not cached:
+                r = subprocess.run(
+                    [PY, str(HERE / "tts.py"), SAMPLE_TEXT, str(dst),
+                     "--engine", "f5", "--ref", str(clip),
+                     "--ref-text-file", str(txt)],
+                    capture_output=True, text=True, timeout=600)
+                if r.returncode != 0 or not dst.exists():
+                    return self._json(
+                        {"error": f"合成失败：{(r.stderr or r.stdout)[-400:]}"}, 500)
+            elapsed = round(time.time() - t0, 1)
+            dur = float(subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=nw=1:nk=1", str(dst)],
+                capture_output=True, text=True).stdout.strip() or 0)
+            return self._json({
+                "sample_url": f"/api/sample/{dst.name}",
+                "sample": str(dst.relative_to(HERE)),
+                "duration": round(dur, 2), "elapsed": elapsed, "cached": cached,
+                "engine": "f5", "text": SAMPLE_TEXT,
+                "ref": str(clip.relative_to(HERE)),
+                "ref_text": txt.read_text(encoding="utf-8").strip(),
+            })
+
+        if u.path == "/api/accept":
+            name = (q.get("name") or [""])[0]
+            sample = (q.get("sample") or [""])[0]
+            if not CLIP_RE.match(name) or not name.endswith(".wav"):
+                return self._err("非法片段名")
+            clip = REFS / name
+            txt = REFS / (clip.stem + ".txt")
+            if not clip.exists():
+                return self._err("片段不存在", 404)
+            obj = {"clip": str(clip.relative_to(HERE)),
+                   "text": str(txt.relative_to(HERE)) if txt.exists() else None,
+                   "sample": sample or None,
+                   "accepted_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "cmd": (f"--engine f5 --ref {clip.relative_to(HERE)} "
+                           f"--ref-text-file {txt.relative_to(HERE)}")}
+            (VOICES / "CHOICE.json").write_text(json.dumps(obj, ensure_ascii=False, indent=2),
+                                                encoding="utf-8")
+            return self._json(obj)
 
         if u.path == "/api/choose":
             name = (q.get("name") or [""])[0]

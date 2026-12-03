@@ -65,6 +65,12 @@
   .filezone{margin-top:12px}
   .filezone input[type=file]{color:var(--dim);font-size:14px}
   .foot{color:#5f6875;font-size:12px;margin-top:28px;line-height:1.8}
+  .abrow{display:flex;align-items:center;gap:12px;margin:10px 0}
+  .abrow audio{flex:1}
+  .abtag{font-size:12px;color:var(--dim);min-width:56px;text-align:right}
+  .abtag.synth{color:#a9c4ff}
+  #sampleText{font-size:13px;color:var(--dim);line-height:1.7;margin:12px 0 4px;
+              border-left:2px solid var(--line);padding-left:12px}
 </style>
 </head>
 <body>
@@ -110,6 +116,26 @@
   <div id="clipsBox" class="panel" style="display:none">
     <h2>候选片段 <span class="hint">（听了没糊就用带推荐标记的那段）</span></h2>
     <div class="clips" id="clips"></div>
+  </div>
+
+  <div id="sampleBox" class="panel" style="display:none">
+    <h2>试听验收 <span class="hint">合成语音，不是实录</span></h2>
+    <div id="sampleStatus" class="hint"></div>
+    <div id="samplePlayers" style="display:none">
+      <div class="abrow"><span class="abtag">参考原声</span>
+        <audio id="refAudio" controls preload="none"></audio></div>
+      <div class="abrow"><span class="abtag synth">合成结果</span>
+        <audio id="synthAudio" controls preload="none"></audio></div>
+      <div class="body" id="sampleText"></div>
+      <div class="chips" id="sampleChips"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="acceptBtn" class="primary">✅ 像，就用这段</button>
+        <button id="rejectBtn" class="ghost">❌ 不像，换一段</button>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        先听「合成结果」：音色接不接近、语速对不对、有没有吃字卡顿。数字和分句最容易露馅。
+      </div>
+    </div>
   </div>
 
   <div id="nextBox" class="panel" style="display:none">
@@ -269,15 +295,45 @@ function renderClips(j){
     box.append(el);
   });
   box.querySelectorAll('[data-pick]').forEach(b=>{
-    b.onclick = async ()=>{
-      const name = b.dataset.pick;
-      const r = await fetch('/api/choose?name='+encodeURIComponent(name), {method:'POST'});
-      const j2 = await r.json();
-      if(j2.error){ alert(j2.error); return; }
-      $('#nextBox').style.display='block';
-      $('#nextCmd').textContent = 'cd ~/git/slidecast\n.venv/bin/python slidecast.py run 材料.pdf --minutes 3 ' + j2.cmd;
-    };
+    b.onclick = ()=> preview(b.dataset.pick);
   });
+}
+
+async function preview(name){
+  const box = $('#sampleBox'), st = $('#sampleStatus'), pl = $('#samplePlayers');
+  box.style.display = 'block';
+  pl.style.display = 'none';
+  st.innerHTML = '<span class="spin"></span>正在用这段参考合成试听…（f5 首次要加载模型，约 20–30 秒）';
+  box.scrollIntoView({behavior:'smooth', block:'nearest'});
+  let j;
+  try{
+    const r = await fetch('/api/preview?name='+encodeURIComponent(name), {method:'POST'});
+    j = await r.json();
+  }catch(e){ st.textContent = '请求失败：'+e.message; return; }
+  if(j.error){ st.textContent = j.error; return; }
+  st.textContent = '';
+  pl.style.display = 'block';
+  $('#refAudio').src = '/api/clip'+'/'+name;
+  $('#synthAudio').src = j.sample_url;
+  $('#sampleText').textContent = '试听文本：' + j.text;
+  const c = $('#sampleChips'); c.innerHTML = '';
+  c.append(chip('试听时长', j.duration, ' s'),
+           chip('合成耗时', j.elapsed, ' s' + (j.cached ? '（缓存）' : '')),
+           chip('引擎', j.engine, ''),
+           chip('参考', j.ref.split('/').pop(), ''));
+  $('#acceptBtn').disabled = false;
+  $('#acceptBtn').onclick = ()=> accept(name, j.sample);
+  $('#rejectBtn').onclick = ()=>{ box.style.display='none'; $('#clipsBox').scrollIntoView({behavior:'smooth', block:'nearest'}); };
+}
+
+async function accept(name, sample){
+  const r = await fetch('/api/accept?name='+encodeURIComponent(name)+'&sample='+encodeURIComponent(sample||''), {method:'POST'});
+  const j = await r.json();
+  if(j.error){ alert(j.error); return; }
+  $('#acceptBtn').disabled = true;
+  $('#nextBox').style.display = 'block';
+  $('#nextCmd').textContent = 'cd ~/git/slidecast\n.venv/bin/python slidecast.py run 材料.pdf --minutes 3 ' + j.cmd;
+  $('#nextBox').scrollIntoView({behavior:'smooth', block:'nearest'});
 }
 
 async function restore(){
