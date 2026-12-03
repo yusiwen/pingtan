@@ -2,28 +2,53 @@
 """slidecast — materials/video -> PPT -> narrated presentation video.
 
     slidecast.py run materials/ rec.mp4          # one command from source material to out.mp4
-    slidecast.py ingest materials/ -d days/2026-12-03  # extract text only
-    slidecast.py author -d days/2026-12-03 --minutes 5
-    slidecast.py build  -d days/2026-12-03 --voice zh-CN-YunxiNeural
+    slidecast.py ingest materials/               # extract text only   (same workspace, no -d needed)
+    slidecast.py author --minutes 5              # text -> deck.json
+    slidecast.py build  --voice zh-CN-YunxiNeural
     slidecast.py asr rec.mp4 --model small       # transcript only
     slidecast.py doctor                          # environment self-check
+
+The default workspace is `jobs/<today>/day/`, which is what the web service lists: a run started in a
+terminal appears in the page with live progress (both sides write the same meta.json, see jobmeta.py).
+`-d <dir>` still points the pipeline at any directory; such a run writes no meta.json and stays local.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+import jobmeta
+
 HERE = Path(__file__).resolve().parent
+JOBS = jobmeta.JOBS
 PY = sys.executable
+
+_ACTIVE: "JobMeta | None" = None      # set while `run` is executing, so every stage line lands in meta.json
 
 
 def run(cmd: list[str], cwd: Path = HERE) -> int:
+    """Run one pipeline stage, echoing its output line by line so progress can be reported live.
+
+    Output is merged onto stdout (as the web service already does) instead of being inherited: that is what
+    lets the `built … N slides`, `TTS done`, `seg N` and `拍摄完成` lines advance meta.json mid-stage.
+    """
     print("   $ " + " ".join(cmd), flush=True)
-    return subprocess.run(cmd, cwd=str(cwd)).returncode
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    p = subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, bufsize=1, env=env)
+    assert p.stdout is not None
+    for line in p.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        if _ACTIVE is not None:
+            _ACTIVE.line(line)
+    return p.wait()
 
 
 def fail(msg: str):
@@ -32,10 +57,11 @@ def fail(msg: str):
 
 
 def resolve_day(d: str | None) -> Path:
+    """The pipeline output directory: pipeline files (source.md, deck.json, build/, out.mp4) live here."""
     if d:
         p = Path(d)
         return p if p.is_absolute() else (HERE / p)
-    return HERE / "days" / dt.date.today().isoformat()
+    return JOBS / dt.date.today().isoformat() / "day"
 
 
 def need_slidecast(dep: str, why: str):
@@ -43,6 +69,89 @@ def need_slidecast(dep: str, why: str):
         __import__(dep)
     except ImportError:
         fail(f"缺依赖 {dep}（{why}）：先 uv sync；确认 pyproject.toml 里声明了对应包")
+
+
+class JobMeta:
+    """Keep `jobs/<name>/meta.json` current while a terminal run advances.
+
+    Only active when the workspace sits under `jobs/`; `-d` pointing anywhere else keeps the old behaviour
+    (no meta.json, invisible to the web service). Writes happen only when the stage or status changes, so a
+    long render does not hammer the file.
+    """
+
+    def __init__(self, day: Path, a):
+        self.day = day
+        root = day.parent if day.name == "day" else day
+        self.dir: Path | None = root if (JOBS in root.parents and root != JOBS) else None
+        self.day_rel = "." if root == day else day.name
+        self.created = time.time()
+        self.dry_run = bool(getattr(a, "dry_run", False))
+        self.pct, self.stage = 0, "待配置"
+        self.title = a.title or _default_title(a.inputs)
+        self.inputs = [s if s.startswith("http") else str(Path(s).resolve())
+                       for s in (a.inputs or [str(day / "materials")])]
+        cfg = {
+            "minutes": a.minutes, "mode": a.mode,
+            "engine": getattr(a, "engine", "edge"), "voice": getattr(a, "voice", ""),
+            "rate": getattr(a, "rate", ""), "ref": getattr(a, "ref", None),
+            "ref_text": getattr(a, "ref_text_file", None),
+            "tts_url": getattr(a, "tts_url", None), "speed": getattr(a, "speed", 1.0),
+            "asr_model": getattr(a, "asr_model", "small"),
+            "no_subs": bool(getattr(a, "no_subs", False)), "pip": getattr(a, "pip", None),
+        }
+        self.cfg = {k: v for k, v in cfg.items() if v not in (None, "", False)}
+
+    def begin(self) -> None:
+        if getattr(self, "dry_run", False):
+            self.dir = None                      # --dry-run writes no video, so it is not a job
+            return
+        self.save("running")
+
+    def line(self, text: str) -> None:
+        """Advance progress from one pipeline output line."""
+        hit = jobmeta.stage_of(text)
+        if hit and hit[0] > self.pct:
+            self.pct, self.stage = hit
+            self.save("running")
+
+    def finish(self, ok: bool) -> None:
+        global _ACTIVE
+        _ACTIVE = None
+        if self.dir is None:
+            return
+        out = self.day / "out.mp4"
+        if ok and out.exists():
+            self.pct, self.stage = 100, "完成"
+            self.save("done", result=jobmeta.video_result(out))
+        elif ok:
+            self.stage = "失败"
+            self.save("failed", error="没有生成 out.mp4")
+        else:
+            self.stage = "失败"
+            self.save("failed", error="流水线中断，看终端日志")
+
+    def save(self, status: str, **extra) -> None:
+        if self.dir is None:
+            return
+        jobmeta.write_meta(self.dir, {
+            "id": jobmeta.jid_for(self.dir), "kind": "cli", "filename": self.title,
+            "created": self.created, "status": status, "stage": self.stage,
+            "progress": self.pct, "config": self.cfg, "inputs": self.inputs,
+            "day": self.day_rel, **extra,
+        })
+
+
+def _default_title(inputs: list[str]) -> str:
+    """Readable job name: the input file or containing directory, so the web sidebar is not all dates."""
+    for s in inputs:
+        if s.startswith("http"):
+            return s.split("//", 1)[-1].rstrip("/")[:60]
+        p = Path(s)
+        if p.is_dir():
+            return p.resolve().name or "materials"
+        if p.exists():
+            return p.name
+    return dt.date.today().isoformat()
 
 
 # ---------------------------------------------------------------- subcommands
@@ -107,20 +216,31 @@ def cmd_build(a) -> int:
 
 
 def cmd_run(a) -> int:
+    global _ACTIVE
     day = resolve_day(a.day)
     day.mkdir(parents=True, exist_ok=True)
-    print(f"\033[1;36m== 1/4 输入 → 文本 ({day}/source.md)\033[0m")
-    if not a.skip_ingest:
-        if cmd_ingest(a) != 0:
-            fail("抽取失败")
-    print("\033[1;36m== 2/4 文本 → deck.json\033[0m")
-    if cmd_author(a) != 0:
-        fail("生成讲稿失败（没有 LLM 后端时看 source.md.prompt.md，或加 --mode script）")
-    print("\033[1;36m== 3/4+4/4 排版 + 配音 + 出片\033[0m")
-    if cmd_build(a) != 0:
-        fail("渲染失败")
-    out = day / "out.mp4"
-    print(f"\n\033[1;32m✓ {out}\033[0m")
+    meta = JobMeta(day, a)
+    _ACTIVE = meta
+    meta.begin()
+    ok = False
+    try:
+        print(f"\033[1;36m== 1/4 输入 → 文本 ({day}/source.md)\033[0m", flush=True)
+        meta.line("== 1/4")
+        if not a.skip_ingest:
+            if cmd_ingest(a) != 0:
+                fail("抽取失败")
+        print("\033[1;36m== 2/4 文本 → deck.json\033[0m", flush=True)
+        meta.line("== 2/4")
+        if cmd_author(a) != 0:
+            fail("生成讲稿失败（没有 LLM 后端时看 source.md.prompt.md，或加 --mode script）")
+        print("\033[1;36m== 3/4+4/4 排版 + 配音 + 出片\033[0m", flush=True)
+        meta.line("== 3/4")
+        if cmd_build(a) != 0:
+            fail("渲染失败")
+        ok = True
+    finally:
+        meta.finish(ok)
+    print(f"\n\033[1;32m✓ {day / 'out.mp4'}\033[0m")
     return 0
 
 
@@ -164,7 +284,7 @@ def main() -> int:
 
     def common(p, need_day=True):
         if need_day:
-            p.add_argument("-d", "--day", help="工作目录（默认 days/<今天>）")
+            p.add_argument("-d", "--day", help="工作目录（默认 jobs/<今天>/day；指定其他目录则不进网页列表）")
         p.add_argument("--no-subs", action="store_true", help="不烧字幕")
         p.add_argument("--pip", help="右下角小窗用的人像图/短片")
         p.add_argument("--voice", default="zh-CN-YunxiNeural")

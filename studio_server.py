@@ -7,7 +7,9 @@
     .venv/bin/python studio_server.py                  # http://127.0.0.1:8770
     .venv/bin/python studio_server.py --port 8770
 
-Job directory: jobs/<jobid>/ (gitignored); each job is one full run and they do not interfere.
+Job directory: jobs/<name>/ (gitignored); each job is one full run and they do not interfere.
+`jobs/` is shared with the CLI: `slidecast.py run` writes the same meta.json, so a terminal run shows up
+here with live progress and can be rerun or deleted from the page. See jobmeta.py for the contract.
 Only one render runs at a time (f5 and ffmpeg are both resource hogs); the rest queue up.
 """
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import i18n
+import jobmeta
 import os
 import secrets
 import queue
@@ -32,6 +35,7 @@ from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from jobmeta import STAGE_RULES  # noqa: F401  (re-exported: i18n docs point here)
 from voice_api import VoiceAPI, clone_refs, voice_state  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
@@ -51,30 +55,22 @@ EDGE_VOICES = [
     ("zh-CN-XiaoyiNeural", "晓伊 · 女声，偏年轻", "Xiaoyi · female, youthful"),
 ]
 
-# CLI output -> progress
-STAGE_RULES = [
-    (re.compile(r"^\s*\[URL\]"), 8, "下载语料"),
-    (re.compile(r"^\s*\[(字幕|音频|视频|ASR)\]"), 12, "处理视频"),
-    (re.compile(r"→ .*source\.md"), 18, "语料就绪"),
-    (re.compile(r"== 1/4"), 6, "解析材料"),
-    (re.compile(r"== 2/4"), 20, "生成讲稿"),
-    (re.compile(r"built .*?: (\d+) slides"), 34, "排版 PPT"),
-    (re.compile(r"== 3/4"), 40, "配音"),
-    (re.compile(r"TTS done"), 70, "配音完成"),
-    (re.compile(r"^\s+seg \d+"), 84, "渲染画面"),
-    (re.compile(r"拍摄完成"), 98, "封装视频"),
-]
+# CLI output -> progress lives in jobmeta.STAGE_RULES (imported above) so the CLI can advance meta.json
+# with exactly the same table the server uses while tailing a child's stdout.
 
 
 class Job:
     def __init__(self, jid: str, filename: str, upload: Path | None = None,
-                 src: str | None = None):
+                 src: str | None = None, kind: str = "web", job_dir: Path | None = None,
+                 day_rel: str = "day", inputs: list[str] | None = None):
         self.id = jid
+        self.kind = kind                         # web = created here, cli = created by `slidecast.py run`
         self.filename = filename
-        self.upload = upload                     # None = 语料来自 URL，没有上传文件
+        self.upload = upload                     # None = 语料来自 URL 或命令行，没有上传文件
+        self.inputs = list(inputs or [])         # cli 任务保留原始输入路径，供页面重跑
         self.src = src or (str(upload) if upload else "")
-        self.dir = upload.parent.parent if upload else (JOBS / jid)   # jobs/<id>
-        self.day = self.dir / "day"
+        self.dir = job_dir or (upload.parent.parent if upload else (JOBS / jid))   # jobs/<name>
+        self.day = self.dir / day_rel
         self.created = time.time()
         self.status = "uploaded"                 # uploaded|queued|running|done|failed|canceled
         self.progress = 0
@@ -92,6 +88,7 @@ class Job:
     def public(self, log_from: int = 0) -> dict:
         d = {
             "id": self.id, "filename": self.filename, "status": self.status,
+            "kind": self.kind,
             "progress": self.progress, "stage": self.stage, "error": self.error,
             "stage_key": i18n.stage_key_for(self.stage),
             "config": self.config, "created": self.created,
@@ -115,16 +112,38 @@ RUN_LOCK = threading.Lock()          # 同一时刻只跑一个
 
 
 def save_meta(job: Job) -> None:
-    """Write state into jobs/<id>/meta.json so a restart recovers the same job instead of a new one."""
+    """Write state into jobs/<name>/meta.json so a restart recovers the same job instead of a new one."""
     try:
-        (job.dir / "meta.json").write_text(json.dumps({
-            "id": job.id, "filename": job.filename, "created": job.created,
-            "status": job.status, "stage": job.stage, "progress": job.progress,
-            "config": job.config, "result": job.result, "error": job.error,
-            "src": job.src,
-        }, ensure_ascii=False, indent=2), encoding="utf-8")
-    except OSError:
-        pass
+        day_rel = job.day.relative_to(job.dir).as_posix()
+    except ValueError:
+        day_rel = "day"
+    jobmeta.write_meta(job.dir, {
+        "id": job.id, "kind": job.kind, "filename": job.filename, "created": job.created,
+        "status": job.status, "stage": job.stage, "progress": job.progress,
+        "config": job.config, "result": job.result, "error": job.error,
+        "src": job.src, "inputs": job.inputs, "day": day_rel,
+    })
+
+
+def refresh_from_meta(job: Job) -> None:
+    """Adopt the state a CLI run wrote for itself (its terminal is the writer, not this process).
+
+    Only for jobs we did not spawn: when the service owns the child process, push() is the live source.
+    One small file read per poll, so calling it from both /api/jobs and the single-job route is fine.
+    """
+    if job.kind != "cli":
+        return
+    if job.proc is not None and job.proc.poll() is None:
+        return
+    m = jobmeta.read_meta(job.dir)
+    if not m:
+        return
+    job.status = m.get("status", job.status)
+    job.stage = m.get("stage", job.stage)
+    job.progress = m.get("progress", job.progress) or 0
+    job.error = m.get("error", job.error)
+    job.config = m.get("config", job.config)
+    job.result = m.get("result", job.result)
 
 
 def push(job: Job, line: str) -> None:
@@ -145,7 +164,13 @@ def worker(job: Job, cfg: dict) -> None:
     The config must be the snapshot passed in: with several start requests at once, reading job.config picks up someone else's.
     """
     engine = cfg.get("engine", "edge")
-    cmd = [PY, str(HERE / "slidecast.py"), "run", job.src,
+    sources = job.inputs or ([job.src] if job.src else [])
+    if not sources:
+        job.status, job.stage = "failed", "失败"
+        job.error = "这个任务没有可用的输入文件或链接（命令行任务的原始文件可能已被移动或删除）"
+        save_meta(job)
+        return
+    cmd = [PY, str(HERE / "slidecast.py"), "run", *sources,
            "-d", str(job.day), "--minutes", str(cfg.get("minutes", 3)),
            "--mode", cfg.get("mode", "auto"), "--engine", engine,
            "--title", job.filename.rsplit(".", 1)[0]]
@@ -359,8 +384,12 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
         if self.v_get(p, q):
             return
         if p == "/api/jobs":
+            scan_new_jobs()                  # a CLI run started after we booted should show up too
             with JOBS_LOCK:
-                items = [j.public() for j in reversed(JOBS_DB.values())]
+                jobs = list(reversed(JOBS_DB.values()))
+            for j in jobs:
+                refresh_from_meta(j)         # CLI runs report into their own meta.json
+            items = [j.public() for j in jobs]
             for d in items:
                 d.pop("log", None)
             return self._json({"jobs": items})
@@ -373,6 +402,7 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
             tail = m.group(2) or ""
             if tail == "":
                 log_from = int((q.get("from") or ["0"])[0] or 0)
+                refresh_from_meta(job)
                 return self._json(job.public(log_from))
             if tail == "out.mp4":
                 return self._file(job.video, "video/mp4")
@@ -438,9 +468,7 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
                 shutil.rmtree(jdir, ignore_errors=True)
                 return self._err(f"上传中断（{got}/{length} 字节）")
             job = Job(jid, name, dest)
-            (jdir / "meta.json").write_text(
-                json.dumps({"id": jid, "filename": name, "created": job.created},
-                           ensure_ascii=False, indent=2), encoding="utf-8")
+            save_meta(job)
             with JOBS_LOCK:
                 JOBS_DB[jid] = job
             return self._json({"job": job.public(), "size": got})
@@ -459,6 +487,8 @@ class Handler(VoiceAPI, BaseHTTPRequestHandler):
                 return self._json(job.public())
             if job.status in ("running", "queued"):
                 return self._err("这个任务正在跑，先中止或等它结束")
+            if not (job.inputs or job.src):
+                return self._err("这个任务没有可用的输入文件或链接，无法重跑")
             raw = body
             if not raw:
                 return self._err("缺少配置（请求体是空的）—— 别让服务拿默认值瞎跑")
@@ -543,50 +573,98 @@ def lan_ip() -> str:
         s.close()
 
 
+def load_job(jdir: Path, startup: bool = False) -> "Job | None":
+    """Build a Job from one job directory's meta.json, or None when it is not a job we can show."""
+    if not (jdir.is_dir() and (jdir / "meta.json").exists()):
+        return None
+    m = jobmeta.read_meta(jdir)
+    if not m:
+        return None
+    ups = sorted((jdir / "uploads").glob("*")) if (jdir / "uploads").is_dir() else []
+    src = m.get("src") or ""
+    inputs = [str(x) for x in (m.get("inputs") or [])]
+    kind = m.get("kind") or ("web" if (ups or src.startswith(("http://", "https://"))) else "cli")
+    day_rel = str(m.get("day") or "day")
+    has_out = (jdir / day_rel / "out.mp4").exists() if day_rel != "." else (jdir / "out.mp4").exists()
+    if not ups and not inputs and not has_out and not src.startswith(("http://", "https://")):
+        return None               # no input and no output: a half-created directory, not a job
+    job = Job(m.get("id") or jobmeta.jid_for(jdir),
+              m.get("filename") or (ups[0].name if ups else jdir.name),
+              ups[0] if ups else None, src=src or None, kind=kind,
+              job_dir=jdir, day_rel=day_rel, inputs=inputs)
+    job.created = m.get("created", job.created)
+    job.config = m.get("config") or {}
+    if job.video.exists():
+        job.status, job.stage, job.progress = "done", "完成", 100
+        job.result = m.get("result") or jobmeta.video_result(job.video)
+    elif m.get("status") == "failed":
+        job.status, job.stage = "failed", m.get("stage", "失败")
+        job.error = m.get("error", "")
+        job.progress = m.get("progress", 0)
+    elif startup:
+        job.status, job.stage = "uploaded", "待配置"
+    else:
+        # discovered while running (a CLI run in another terminal): adopt its own state verbatim
+        job.status = m.get("status") or "uploaded"
+        job.stage = m.get("stage") or "待配置"
+        job.progress = m.get("progress", 0) or 0
+        job.error = m.get("error", "")
+        job.result = m.get("result") or {}
+    if startup and m.get("status") in ("running", "queued") and not job.video.exists():
+        # the service died mid-run: do not pretend it is still a fresh job
+        job.status, job.stage = "interrupted", "上次中断"
+        job.progress = m.get("progress", 0)
+        job.error = "服务重启打断了这次渲染，用同样配置重跑即可"
+        job.log.append("!! 上次渲染被服务重启打断")
+    return job
+
+
 def recover() -> None:
     """Re-attach existing job directories after a restart (state only, never auto-rerun)."""
     if not JOBS.is_dir():
         return
     for jdir in sorted(JOBS.iterdir()):
-        meta = jdir / "meta.json"
-        if not (jdir.is_dir() and meta.exists()):
+        job = load_job(jdir, startup=True)
+        if job:
+            with JOBS_LOCK:
+                JOBS_DB[job.id] = job
+
+
+_LAST_SCAN = 0.0
+
+
+def scan_new_jobs(interval: float = 1.5) -> None:
+    """Adopt job directories that appeared after startup -- typically `slidecast.py run` in a terminal.
+
+    Throttled: the sidebar polls every few seconds and a scan is one directory listing plus a few small
+    meta.json reads. Directories that disappeared are dropped, so deleting a run in the terminal does not
+    leave a ghost card behind.
+    """
+    global _LAST_SCAN
+    now = time.time()
+    if now - _LAST_SCAN < interval:
+        return
+    _LAST_SCAN = now
+    if not JOBS.is_dir():
+        return
+    with JOBS_LOCK:
+        known = dict(JOBS_DB)
+    for jid, job in known.items():
+        if job.proc is None and not job.dir.exists():
+            with JOBS_LOCK:
+                JOBS_DB.pop(jid, None)
+    for jdir in sorted(JOBS.iterdir()):
+        if not jdir.is_dir():
             continue
-        try:
-            m = json.loads(meta.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        m = jobmeta.read_meta(jdir)
+        jid = (m or {}).get("id") or jobmeta.jid_for(jdir)
+        if not m or jid in known:
             continue
-        ups = list((jdir / "uploads").glob("*")) if (jdir / "uploads").is_dir() else []
-        src = m.get("src") or ""
-        if not ups and not src.startswith(("http://", "https://")):
-            continue
-        job = Job(m["id"], m.get("filename", ups[0].name if ups else "url"),
-                  ups[0] if ups else None, src=src or None)
-        job.created = m.get("created", job.created)
-        job.config = m.get("config") or {}
-        if job.video.exists():
-            dur = subprocess.run(
-                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                 "-of", "default=nw=1:nk=1", str(job.video)],
-                capture_output=True, text=True).stdout.strip()
-            job.status, job.stage, job.progress = "done", "完成", 100
-            job.result = m.get("result") or {
-                "duration": round(float(dur or 0), 1),
-                "size_mb": round(job.video.stat().st_size / 1e6, 1)}
-        elif m.get("status") in ("running", "queued"):
-            # the service died mid-run: do not pretend it is still a fresh job
-            job.status = "interrupted"
-            job.stage = "上次中断"
-            job.progress = m.get("progress", 0)
-            job.error = "服务重启打断了这次渲染，用同样配置重跑即可"
-            job.log.append("!! 上次渲染被服务重启打断")
-        elif m.get("status") == "failed":
-            job.status, job.stage = "failed", m.get("stage", "失败")
-            job.error = m.get("error", "")
-            job.progress = m.get("progress", 0)
-        else:
-            job.status, job.stage = "uploaded", "待配置"
-        with JOBS_LOCK:
-            JOBS_DB[job.id] = job
+        job = load_job(jdir)
+        if job:
+            with JOBS_LOCK:
+                JOBS_DB.setdefault(job.id, job)
+            print(f"  [scan] 新任务 {job.id}（{job.kind}）{job.filename}", file=sys.stderr)
 
 
 def main() -> int:

@@ -13,8 +13,9 @@ cd ~/git/slidecast
 .venv/bin/python slidecast.py run screen-recording.mp4 --minutes 3 --asr-model small
 
 # feed both: material + recording as one corpus
-.venv/bin/python slidecast.py run materials/ screen-recording.mp4 -d days/2026-12-03
-# → days/2026-12-03/out.mp4   1920x1080 / 30fps / subtitled
+.venv/bin/python slidecast.py run materials/ screen-recording.mp4
+# → jobs/<today>/day/out.mp4   1920x1080 / 30fps / subtitled
+# …and the same run appears in the web page (both write jobs/<name>/meta.json)
 ```
 
 ## Install
@@ -124,6 +125,7 @@ any input ──ingest.py──> source.md ──author.py──> deck.json ─�
 | `make_deck.py` | `deck.json` → 16:9 PPT, `notes` become the speaker notes |
 | `make_voice.py` | per-slide notes → edge-tts audio + `timing.json` + `subs.srt` |
 | `make_video.py` | PPT → PDF → one 1080p PNG per slide → segments by speech length → burn subs → mp4 |
+| `jobmeta.py` | the shared `jobs/<name>/meta.json` contract: stage table, job id, atomic read/write |
 | `studio_server.py` | web pipeline: upload/voice/render/review, job and progress management |
 | `voice_api.py` | voice-prep endpoints (record/diagnose/cut/audition/accept), one implementation shared by studio and the recorder |
 | `recorder_server.py` | standalone entry when you only want the recording page (all rendering logic comes from `voice_api.py`) |
@@ -151,7 +153,7 @@ export SLIDECAST_MODEL=deepseek-chat
 export SLIDECAST_OLLAMA_MODEL=qwen3:8b
 
 # neither? export the prompt and feed it to Hermes / any model yourself
-.venv/bin/python slidecast.py author -d days/x --dry-run   # → deck.json.prompt.md
+.venv/bin/python slidecast.py author -d jobs/my-episode/day --dry-run   # → deck.json.prompt.md
 ```
 
 **`--asr-model`: how big a model transcribes the video**
@@ -291,7 +293,7 @@ Hard requirements for reference audio (`voice_sample.py` checks each one):
 audio and compare with the source text.
 
 ```bash
-.venv/bin/python transcribe.py days/x/build/audio/slide-02-f5-clip01.wav --outdir /tmp/chk
+.venv/bin/python transcribe.py jobs/my-episode/day/build/audio/slide-02-f5-clip01.wav --outdir /tmp/chk
 cat /tmp/chk/transcript.txt      # compare with that slide's notes: muddy/dropped words = bad reference
 ```
 
@@ -335,21 +337,25 @@ arXiv authoring) live in [`docs/url-and-arxiv.md`](docs/url-and-arxiv.md); pitfa
 --no-subs                      # do not burn in subtitles
 --skip-voice                   # re-lay-out only, reuse existing audio
 --pip my-photo.png             # corner inset (see the risk notes)
--d days/2026-12-03             # work directory, defaults to days/<today>
+-d jobs/my-episode/day         # work directory, defaults to jobs/<today>/day
 .venv/bin/python slidecast.py doctor    # environment self-check
 ```
 
 ## Directory layout
 
 ```
-days/2026-12-03/
-  materials/          # you drop source material here
-  source.md           # ingest output (normalized text)
-  deck.json           # author output (editable; rebuild after editing)
-  deck.pptx
-  build/              # audio/ timing.json subs.srt asr/ video/
-  out.mp4
+jobs/2026-12-03/          # one directory per job, CLI and web alike
+  meta.json               # status/progress/config/result — what the web page lists
+  day/                    # pipeline output; `-d <dir>` puts this wherever you point it
+    source.md             # ingest output (normalized text)
+    deck.json             # author output (editable; rebuild after editing)
+    deck.pptx
+    build/                # audio/ timing.json subs.srt asr/ video/
+    out.mp4
 ```
+
+`-d <dir>` outside `jobs/` writes no `meta.json`, so such a run stays local and never shows up in the
+page. See `docs/artifacts.md` for the full tree and the `meta.json` contract.
 
 ## deck.json structure
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Legacy entry point: same as `slidecast.py run ...` (`python run.py days/x` still works)."""
+"""Legacy entry point: same as `slidecast.py run ...` (`python run.py <input>` still works)."""
 import runpy
 import sys
 from pathlib import Path

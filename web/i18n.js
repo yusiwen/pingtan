@@ -136,6 +136,7 @@
       'status.failed': '失败',
       'status.canceled': '取消',
       'status.interrupted': '中断',
+      'job.kind.cli': '命令行',
 
       /* ---- stage labels (keys come from the server) */
       'stage.pending': '待配置',
@@ -321,6 +322,7 @@
       'status.failed': 'failed',
       'status.canceled': 'canceled',
       'status.interrupted': 'interrupted',
+      'job.kind.cli': 'CLI',
 
       /* ---- stage labels */
       'stage.pending': 'awaiting config',

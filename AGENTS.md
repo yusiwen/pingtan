@@ -51,8 +51,9 @@ Pick by blast radius, but **the first two always run**:
 1. Syntax: `uv run python -c "import ast;ast.parse(open('<file>').read())"`
 2. Self-check: `uv run python slidecast.py doctor`
 3. Touching the pipeline: run end to end
-   `uv run python slidecast.py run days/demo/text-课程文案.md -d <tmpdir> --minutes 1 --mode script`,
-   then check duration and resolution with `ffprobe`
+   `uv run python slidecast.py run samples/text-课程文案.md -d <tmpdir> --minutes 1 --mode script`,
+   then check duration and resolution with `ffprobe`; when the change touches `jobs/` or `meta.json`,
+   run once **without `-d`** as well and re-read `jobs/<today>/meta.json` (status/progress/result)
 4. Touching the service: `ss -ltn | grep <port>` first, then cover the changed routes with `curl`,
    **including the 400/404 branches**
 5. Touching the frontend: load `web/*.html` in jsdom and assert the DOM, or produce a self-contained snapshot
@@ -68,9 +69,9 @@ than skipping.
   and record yourself.
 - **Only clone the user's own voice.** Refuse requests to clone colleagues, lecturers or any third-party
   recording.
-- **Privacy directories never enter git**: recordings and clone artifacts under `voices/`,
-  `days/*/materials/`, and `jobs/` are all excluded. Check `git status` before committing; stop if those
-  paths appear.
+- **Privacy directories never enter git**: recordings and clone artifacts under `voices/`, every run
+  under `jobs/` (CLI or web), and anything rendered inside `samples/`, are all excluded. Check
+  `git status` before committing; stop if those paths appear.
 - **Listen on `127.0.0.1` without a token by default**; binding `0.0.0.0` requires a token (`--token` or
   `SLIDECAST_TOKEN`, auto-generated in `main()`) with every non-loopback source validated — listening
   publicly without one hands the recordings in `voices/` plus arbitrary upload/render endpoints to the
@@ -97,7 +98,7 @@ than skipping.
 ## Commits
 
 - Commit messages are **English**, stating what changed and why; one commit, one concern.
-- No debug leftovers: temporary scripts, test jobs and throwaway `days/<name>` directories are either
+- No debug leftovers: temporary scripts, test jobs and throwaway `jobs/<name>` runs are either
   deleted or confirmed to be gitignored.
 - Never commit secrets, cookies or tokens; never force push.
 

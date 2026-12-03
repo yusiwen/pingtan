@@ -118,6 +118,8 @@
   .job .jname{font-size:13px;font-weight:600;flex:1;min-width:0;overflow:hidden;
               text-overflow:ellipsis;white-space:nowrap}
   .job .jt .pill{flex:none}
+  .job .kind{font-size:10px;letter-spacing:.06em;color:var(--dim);border:1px solid var(--line);
+             border-radius:5px;padding:0 4px;flex:none}
   .job .jbar{height:3px;border-radius:2px;background:#222834;overflow:hidden;margin:7px 0 6px}
   .job .jbar > i{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .3s}
   .job.done .jbar > i{background:rgba(62,207,142,.75)}
@@ -699,6 +701,23 @@ $('#delBtn').onclick = async ()=>{
   setStep(1); updateCfgHint(); refreshJobs();
 };
 
+function applyJobConfig(j){
+  /* 选中一个历史任务时把它的配音/时长/模式填回表单，重跑就不用再挑一遍 */
+  const c = j.config || {};
+  if (c.minutes) $('#minutes').value = c.minutes;
+  if (c.mode) $('#mode').value = c.mode;
+  if (c.engine === 'edge') state.voice = c.voice ? {engine:'edge', voice:c.voice} : null;
+  else if (c.engine && c.ref) state.voice = {engine:c.engine, ref:c.ref, ref_text:c.ref_text||''};
+  else { updateCfgHint(); return; }
+  const needle = (state.voice.engine === 'edge' ? state.voice.voice
+                   : (state.voice.ref||'').split('/').pop() || '').replace(/\.[a-z0-9]+$/i, '');
+  ['#edgeGrid', '#cloneGrid'].forEach(sel=>{
+    $(sel).querySelectorAll('.vcard').forEach(x=>
+      x.classList.toggle('sel', !!needle && x.textContent.includes(needle)));
+  });
+  updateCfgHint();
+}
+
 async function refreshJobs(){
   const {jobs} = await (await I18N.api('/api/jobs')).json();
   const body=$('#jobsBody');
@@ -713,6 +732,7 @@ async function refreshJobs(){
     const pct = Math.max(0, Math.min(100, j.progress||0));
     const len = j.result && j.result.duration ? fmtDur(j.result.duration) : pct+'%';
     el.innerHTML = `<div class="jt"><b class="jname" title="${esc(j.filename)}">${esc(j.filename)}</b>
+        ${j.kind === 'cli' ? `<span class="kind">${t('job.kind.cli')}</span>` : ''}
         <span class="pill ${j.status}">${t('status.'+j.status) || j.status}</span></div>
       <div class="jbar"><i style="width:${pct}%"></i></div>
       <div class="jm"><span>${len}</span>
@@ -720,6 +740,7 @@ async function refreshJobs(){
     el.onclick = ()=>{
       state.job=j;
       renderFileCard(j, 'FILE', t('status.'+j.status) || j.status);
+      applyJobConfig(j);
       let target = 'step2';
       if (j.status==='done' && j.video){ showResult(j); target='step4'; }
       else if (['running','queued'].includes(j.status)){ setStep(3); state.logFrom=0; $('#log').textContent=''; poll(); target='step3'; }

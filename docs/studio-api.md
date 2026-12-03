@@ -103,8 +103,8 @@ uploaded ──start──> queued ──> running ──> done
 - Status values: `uploaded | queued | running | done | failed | canceled | interrupted`
 - `RUN_LOCK` is a **global single slot**: f5 and ffmpeg both saturate CPU/GPU and concurrency only makes
   them fight, so every other job queues
-- `STAGE_RULES` maps child-process stdout (`== 1/4 …`, `TTS done`, `拍摄完成`, `[URL]`, `→ source.md`)
-  onto progress percentages
+- `jobmeta.STAGE_RULES` maps child-process stdout (`== 1/4 …`, `TTS done`, `拍摄完成`, `[URL]`,
+  `→ source.md`) onto progress percentages; the CLI uses the same table to write its own meta
 - Every key transition calls `save_meta(job)`, so killing the process loses no state
 
 ## Restart recovery (`recover()`)
@@ -121,13 +121,30 @@ At startup it scans `jobs/*/meta.json`:
 Those stage/error strings are user-visible and intentionally Chinese. Because `config` is preserved
 intact, the page can offer a one-click rerun with identical settings.
 
+## CLI jobs on the same page (`kind`)
+
+`slidecast.py run` writes the same `jobs/<name>/meta.json`, so a terminal run is a first-class job:
+
+| Step | Where |
+|---|---|
+| `kind: "cli"`, `inputs: [absolute paths]` | written by `slidecast.py`; lets the page rerun a terminal run |
+| discovery of a run started **after** boot | `scan_new_jobs()`, throttled to 1.5s, called from `/api/jobs`; disappearing directories are dropped |
+| live progress of a run this process did not spawn | `refresh_from_meta()` reads `meta.json` on every poll |
+| rerun / delete from the page | identical to a web job; `worker()` passes `job.inputs` when present |
+| rerun of an imported legacy directory with no inputs | **400** "这个任务没有可用的输入文件或链接，无法重跑" |
+
 ## meta.json fields
 
 ```json
-{"id": "12 hex chars", "filename": "original name", "created": "ISO timestamp",
+{"id": "12 hex chars", "kind": "cli|web", "filename": "original name", "created": "unix seconds",
  "status": "done", "stage": "完成", "progress": 100,
- "config": {...}, "result": {...}, "error": "", "src": "path or URL"}
+ "config": {...}, "result": {"duration": 135.9, "size_mb": 3.5}, "error": "",
+ "src": "path or URL", "inputs": ["absolute paths"], "day": "day|."}
 ```
+
+Written atomically (`jobmeta.write_meta`: temp file + `os.replace`) and **merged** into the existing
+file, because the CLI and the service both write it for the same job — an overwrite would drop
+`inputs`/`kind`. `day` says where the pipeline wrote, relative to the job directory.
 
 ## VoiceAPI (voice_api.py) — shared by both processes
 

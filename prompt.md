@@ -1,10 +1,10 @@
 # 材料 → deck.json 的提示词
 
-把下面的提示词连同 `material.txt` 一起丢给 LLM（Hermes / Claude / 任意模型），
-出来的 JSON 直接存成 `days/YYYY-MM-DD/deck.json`。
+把下面的提示词连同 `source.md` 一起丢给 LLM（Hermes / Claude / 任意模型），
+出来的 JSON 直接存成 `jobs/<今天>/day/deck.json`。
 
 也可以直接对 Hermes 说：
-> 读 days/2026-12-03/material.txt，按 prompt.md 的规格写 days/2026-12-03/deck.json，要求 5 分钟。
+> 读 jobs/2026-12-03/day/source.md，按 prompt.md 的规格写 jobs/2026-12-03/day/deck.json，要求 5 分钟。
 
 ---
 

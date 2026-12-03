@@ -1,34 +1,58 @@
 # Workspace layout and artifacts
 
-Three separate workspaces, do not mix them: `days/` for the CLI, `jobs/` for the web service,
-`voices/` for shared voice assets.
+One job workspace, `jobs/`, written by **both** the CLI and the web service, plus `voices/` for shared
+voice assets. `samples/` holds the sample corpus the docs and the verification gate point at — inputs and
+a reference `deck.json` only, never a workspace.
 
-## days/ — CLI workspace, one episode per day
+## jobs/ — one directory per job (CLI and web alike)
 
-Default directory `days/<today>` (`slidecast.py:resolve_day()`), overridable with `-d`; relative paths
-resolve against the repository root.
+`slidecast.py run` defaults to `jobs/<today>/day/`; the service creates `jobs/<12 hex>/day/`. Both write
+the same `meta.json` (contract in `jobmeta.py`), which is what makes a terminal run show up in the web
+sidebar with live progress and be rerunnable/deletable there. `-d <dir>` still points the pipeline at any
+directory: such a run writes no `meta.json` and stays out of the page.
 
 ```
-days/2026-12-03/
-  materials/          # raw material you drop in (pdf/docx/pptx/md/txt/video/audio)
-  source.md           # ingest.py output: normalized plain text, video corpora carry [mm:ss] prefixes
-  material.txt        # legacy name of the extract.py entry point (equivalent to source.md)
-  deck.json           # author.py output: page structure + per-page notes (notes ARE the narration, sole source)
-  deck.json.prompt.md # full prompt handed to the model under --mode llm, for debugging
-  deck.pptx           # make_deck.py output: editable by hand, just rebuild afterwards
-  build/
-    audio/slide-NN.mp3   # make_voice.py: one audio file per slide
-    timing.json          # make_voice.py: per-slide duration (cumulative seconds), drives frame hold time
-    subs.srt             # make_voice.py: subtitles (timeline apportioned by character count)
-    asr/                 # transcribe.py intermediates
-    pdf/                 # make_video.py: deck.pdf produced by soffice
-    png/                 # make_video.py: 1920x1080 per-slide images from pdftoppm -r 144
-    video/               # make_video.py: per-slide mp4 segments + concat.txt
-  frames/              # make_video.py: png frames for spot checks
-  out.mp4              # finished video (1920x1080 h264 + aac)
+jobs/<name>/            # <name> = 12 hex chars (web) or a readable slug like 2026-12-03 (CLI)
+  meta.json             # id/kind/status/stage/progress/config/result; the CLI advances it while running
+  uploads/<original>    # web only: the raw bytes you uploaded (streamed to disk, 2GB max)
+  day/                  # pipeline output (below); `meta.day` says where, "." when there is no subdir
+    materials/          # raw material you drop in (pdf/docx/pptx/md/txt/video/audio)
+    source.md           # ingest.py output: normalized text, video corpora carry [mm:ss] prefixes
+    material.txt        # legacy name of the extract.py entry point (equivalent to source.md)
+    deck.json           # author.py output: page structure + per-page notes (notes ARE the narration)
+    deck.json.prompt.md # full prompt handed to the model under --mode llm, for debugging
+    deck.pptx           # make_deck.py output: editable by hand, just rebuild afterwards
+    build/
+      audio/slide-NN.mp3 # make_voice.py: one audio file per slide
+      timing.json        # make_voice.py: per-slide duration (cumulative seconds), drives frame hold time
+      subs.srt           # make_voice.py: subtitles (timeline apportioned by character count)
+      asr/               # transcribe.py intermediates
+      pdf/               # make_video.py: deck.pdf produced by soffice
+      png/               # make_video.py: 1920x1080 per-slide images from pdftoppm -r 144
+      video/             # make_video.py: per-slide mp4 segments + concat.txt
+    frames/              # make_video.py: png frames for spot checks
+    out.mp4              # finished video (1920x1080 h264 + aac)
 ```
 
-Writer/reader map:
+`meta.json` fields:
+
+| Field | Meaning |
+|---|---|
+| `id` | 12 hex chars. Routes only accept this shape (`/api/jobs/<id>/<file>`), so a readable directory name never reaches the file server as a path |
+| `kind` | `cli` (`slidecast.py run`) or `web` (upload / URL import) |
+| `status` | `uploaded` / `queued` / `running` / `done` / `failed` / `canceled`; `interrupted` exists only after a service restart |
+| `stage`, `progress` | Chinese stage label + percent; both sides advance them from `jobmeta.STAGE_RULES`, so a CLI run's bar is real, not a 0→100 jump |
+| `config` | render settings (`engine`, `voice`/`ref`, `minutes`, `mode`, …) reused verbatim for a one-click rerun |
+| `inputs` | CLI only: absolute input paths, so the page can rerun a run started in a terminal |
+| `result` | `{duration, size_mb}` from ffprobe once `out.mp4` exists |
+| `day` | pipeline directory relative to the job directory (`.` or `day`) |
+
+How the service treats that shared directory: `recover()` at startup, `scan_new_jobs()` on each
+`/api/jobs` poll (throttled to 1.5s) to adopt a CLI run started after boot, and `refresh_from_meta()` to
+mirror a CLI run's progress while it renders. Deleting such a job from the page removes its directory —
+that is the intended semantics, the same as deleting a web job.
+
+Writer/reader map for the pipeline artifacts:
 
 | Artifact | Written by | Read by |
 |---|---|---|
@@ -38,21 +62,11 @@ Writer/reader map:
 | `build/audio/*.mp3`, `timing.json`, `subs.srt` | `make_voice.py` | `make_video.py` |
 | `build/pdf`, `build/png`, `build/video`, `frames/` | `make_video.py` | itself |
 | `out.mp4` | `make_video.py` | humans |
+| `meta.json` | `slidecast.py` (CLI) / `studio_server.py` (service) | both, and the sidebar |
 
-`days/demo/` is the only sample under version control, with exactly two files: `deck.json` and
-`text-课程文案.md`.
-
-## jobs/ — web service workspace, one directory per job
-
-```
-jobs/<12 hex chars>/
-  meta.json           # status/progress/config/result; restart recovery reads this
-  uploads/<original name>   # the raw bytes you uploaded (streamed to disk, 2GB max)
-  day/                # identical in structure to days/<date>, written by slidecast.py run -d
-```
-
-Job directories are managed by `studio_server.py`: created on upload, deleted wholesale by
-`DELETE /api/jobs/<id>`. All of `jobs/` is gitignored.
+`samples/` is the only sample under version control, with exactly two files: `deck.json` (a complete,
+hand-checked deck) and `text-课程文案.md` (its source corpus). Use the corpus as an input
+(`slidecast.py run samples/text-课程文案.md`); the output lands in `jobs/` like any other run.
 
 ## voices/ — voice assets (shared by CLI and web)
 
@@ -83,10 +97,12 @@ voices/
 ## .gitignore red lines (never relax these)
 
 ```
-/days/**             # except the two files in days/demo
-/jobs/
+/samples/**/build/   # only the two sample files are tracked; anything rendered there is not
+/samples/**/out.mp4
+/samples/**/frames/
+/samples/**/*.pptx
+/jobs/               # every run, including CLI ones, may contain internal material
 voices/*.wav|mp3|m4a|amr|flac
 voices/takes/ refs/ samples/ CHOICE.json me.wav me-original.*
-days/*/materials/    # may be internal company material
 cookies/             # used by URL fetching
 ```
