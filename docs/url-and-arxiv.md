@@ -161,6 +161,8 @@ Four phases, one commit each, every phase with verifiable acceptance criteria.
 
 ### Phase 1: URL dispatch + body extraction (done)
 
+**Tracked in**: nothing open — phase complete.
+
 Changes: `ingest.py` (`from_url` delegates to `fetch_url`; parsing reuses the existing suffix dispatch),
 new file `fetch_url.py`
 
@@ -178,6 +180,8 @@ new file `fetch_url.py`
 rejected.
 
 ### Phase 2: video sites (done)
+
+**Tracked in**: nothing open — the unchecked progress-callback item stays here (no issue).
 
 Changes: new file `fetch_video.py` (yt-dlp wrapper), `ingest.py` wiring
 
@@ -197,6 +201,8 @@ YouTube metadata is retrievable; without cookies the error points at `cookies/yo
 
 ### Phase 3: web entry (done, v1)
 
+**Tracked in**: nothing open — the unchecked batch-import item stays here (no issue).
+
 Changes: `web/studio.html`, `studio_server.py` (`POST /api/url`)
 
 - [x] URL field plus an "import" button on step 1 (Enter submits too); single link, multi-line not done
@@ -213,15 +219,18 @@ never touching the CLI.
 
 ### Phase 4: arXiv specifics (1 day)
 
+**Tracked in**: #1 (arXiv body and metadata), #2 (language-aware authoring). Issue #3 (the closing
+homework page) came out of the same run but is not part of this phase — it is an author defect.
+
 Changes: `ingest.py` (arXiv ID recognition + References truncation), `author.py` (language awareness)
 
-- [ ] Recognise `arxiv.org/{abs,pdf}/<id>` and bare IDs (`1706.03762`), fetch metadata through the API
-- [ ] Truncate `References`/`REFERENCES`, filter short caption lines
-- [ ] Prefer ar5iv HTML for math-heavy papers
+- [ ] Recognise `arxiv.org/{abs,pdf}/<id>` and bare IDs (`1706.03762`), fetch metadata through the API — #1
+- [ ] Truncate `References`/`REFERENCES`, filter short caption lines — #1
+- [ ] Prefer ar5iv HTML for math-heavy papers — #1
 - [ ] **Language awareness in `author.py`**: `CHARS_PER_SEC=4.6` only applies to Chinese; English runs at
       2.0 words/s; sentence splitting must include `. ! ?`; titles come from section names like
-      `1 Introduction`; cover/interstitial templates need separate Chinese and English sets
-- [ ] Default English voice `en-US-AriaNeural`; subtitles need no CJK font
+      `1 Introduction`; cover/interstitial templates need separate Chinese and English sets — #2
+- [ ] Default English voice `en-US-AriaNeural`; subtitles need no CJK font — #2
 
 **Acceptance**: a two-column paper (ResNet) → 5–9 slides, 110–190 English words of notes per slide,
 titles are section names, duration estimate within 15%; the rendered video is English narration with
