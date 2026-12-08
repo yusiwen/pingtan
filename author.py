@@ -42,7 +42,8 @@ SPEC = """你是企业内训讲师。把下面的材料写成一份 {minutes} �
 硬性要求：
 1. 页数 {pages}，第 1 页 type=cover（title + subtitle，副标题两行：主题一句话 + "汇报人：____"）；
    1 页 type=section 做分段；至少 1 页 type=statement 放全篇最有冲击力的一句结论；
-   最后 1 页 type=bullets，标题"今天的三个作业"，3 条可执行小任务。其余为 type=bullets。
+   最后 1 页 type=bullets：材料里确有可执行的小节时写"今天的三个作业"（3 条就是小节名原文），
+   没有就写"小结"做总结。不许编造材料里没有的作业。其余为 type=bullets。
 2. 每页 notes 是口播稿（不是摘要）：口语化、可出现"我们/大家/说白了"，禁止"综上所述"；
    每页 {per_slide_lo}–{per_slide_hi} 字，全篇合计 {total_lo}–{total_hi} 字；页与页之间要有承接句。
 3. bullets 每页 3–5 条，每条 ≤22 个汉字，是提示词不是句子；细节用 {{"text":"...","level":1}}，每页最多 2 条。
@@ -295,6 +296,18 @@ def pick_key(sents: list[str], lang: str) -> str:
     return max([s for s in sents if prose(s)] or [""], key=len) or max(sents, key=len)
 
 
+def _real_heading(title: str, lang: str) -> bool:
+    """A section name that can be handed to a listener as a task; page numbers and version tags cannot."""
+    t = re.sub(r"^[\s一二三四五六七八九十\d]+[、.．)）]\s*", "", title or "").strip()
+    if len(t) < 6:
+        return False
+    if re.fullmatch(r"[\dvV.\s/\-()]+", t):        # "5", "v7)]", "12 Jun 2017 17"
+        return False
+    if lang == "en" and len(t.split()) < 2:
+        return False
+    return True
+
+
 TPL = {
     "zh": {
         "cover": "大家好，今天这节的内容是{footer}。我会用大约{n}分钟，把材料里的关键部分过一遍，"
@@ -305,6 +318,9 @@ TPL = {
         "hw_title": "今天的三个作业",
         "hw_lead": "最后留三个作业，今天下班前都能做完。",
         "hw_item": "第{i}，{p}",
+        "recap_title": "小结",
+        "recap": "今天的内容就到这里。{footer}这一节，我们从「{first}」讲到「{last}」，"
+                 "重点是刚才几页里反复出现的那些动作。有问题随时找我，下次见。",
     },
     "en": {
         "cover": "Today we're going through {footer}. I'll take about {n} minutes to walk through "
@@ -315,6 +331,9 @@ TPL = {
         "hw_title": "Three things to try",
         "hw_lead": "Three things worth trying before the next session.",
         "hw_item": "{i}. {p}",
+        "recap_title": "Recap",
+        "recap": "That's {footer}. We went from {first} to {last}; everything else is in the "
+                 "material. Ask me anything.",
     },
 }
 
@@ -386,24 +405,31 @@ def script_mode(source: str, minutes: float, footer: str, lang: str = "zh") -> d
             slides.append({"type": "statement", "big": big,
                            "sub": tpl["pause_sub"],
                            "notes": tpl["pause"].format(key=key.rstrip("。."), )})
-    # homework page: prefer section titles, more meaningful than repeating bullets
-    heads = [re.sub(r"^[\s一二三四五六七八九十\d]+[、.．)）]\s*", "", t) for t, _ in secs if t][:3]
-    points: list[str] = [clip(h, 20) for h in heads]
-    if len(points) < 3:
-        for s in slides[1:]:
-            if s.get("type") == "bullets":
-                points += [b for b in (s.get("bullets") or [])
-                           if isinstance(b, str) and b not in points]
-            if len(points) >= 3:
-                break
-    points = points[:3]
-    while len(points) < 3:
-        points.append("把今天讲的关键动作写进自己的检查清单")
-    slides.append({"type": "bullets", "title": tpl["hw_title"], "bullets": points,
-                   "notes": tpl["hw_lead"]
-                            + "；".join(tpl["hw_item"].format(i=i + 1, p=p)
-                                       for i, p in enumerate(points))
-                            + "。今天就到这里，谢谢大家。"})
+    # Closing page. Only a script with real, task-shaped section names earns a homework page, and its
+    # three items are those names verbatim -- never padded with an invented instruction (#3).
+    heads = [re.sub(r"^[\s一二三四五六七八九十\d]+[、.．)）]\s*", "", t) for t, _ in secs if t]
+    real = [h for h in heads if _real_heading(h, lang)]
+    if lang == "zh" and len(real) >= 3:
+        points = [clip(h, 20) for h in real[:3]]
+        slides.append({"type": "bullets", "title": tpl["hw_title"], "bullets": points,
+                       "notes": tpl["hw_lead"]
+                                + "；".join(tpl["hw_item"].format(i=i + 1, p=p)
+                                           for i, p in enumerate(points))
+                                + "。今天就到这里，谢谢大家。"})
+        print("  [收尾页] 作业页（3 条 = 小节标题原文）", file=sys.stderr)
+    else:
+        recap = [clip(t, 20) if lang == "zh" else clip_words(t, 44)
+                 for t in [x.get("title") for x in slides[1:] if x.get("type") == "bullets"]
+                 if t and t not in (tpl["recap_title"],)][:4]
+        bodies = [s for s in slides[1:] if s.get("type") in ("bullets", "statement")]
+        first = bodies[0].get("title") or footer if bodies else footer
+        last = bodies[-1].get("title") or footer if bodies else footer
+        slides.append({"type": "bullets", "title": tpl["recap_title"],
+                       "bullets": recap or [footer[:30]],
+                       "notes": tpl["recap"].format(footer=footer, first=first, last=last)})
+        print("  [收尾页] 小结（材料没有可作任务的真实小节，未编造作业）"
+              if lang == "zh" else "  [closing] recap page (no task-shaped sections; no invented homework)",
+              file=sys.stderr)
     return {"title": footer, "subtitle": footer, "footer": footer, "slides": slides}
 
 
