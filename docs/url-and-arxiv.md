@@ -1,7 +1,7 @@
 # URL corpora and arXiv support: measured findings and implementation plan
 
-> Status: **phases 1 and 2 are implemented** (`fetch_url.py` / `fetch_video.py`, verified 2026-12);
-> phase 3 (web entry, single link) is done as a v1; phase 4 (language-aware arXiv authoring) is not.
+> Status: **phases 1–4 are implemented** (`fetch_url.py` / `fetch_video.py` / `ingest.py` / `author.py`,
+> verified 2026-12). Open work is multi-URL batch import and download percentages (§5).
 > Measured with: `yt-dlp 2026.11.23`, `trafilatura 2.4.0`, `pymupdf 2.2`, `faster-whisper 1.2.1`,
 > direct internet access (no proxy env vars); Bilibili / arXiv / WeChat articles all reachable.
 
@@ -67,9 +67,9 @@ Two traps:
 2. **Figure captions pollute the text** — ResNet page 2 opens with `identity weight layer weight layer
    relu relu F(x)+x`. Small in volume, but filter short standalone labels when paginating.
 
-### 3.2 The authoring chain produces junk today
+### 3.2 The authoring chain produced junk (fixed in #2 and #3)
 
-Running `author.py --minutes 5 --mode script` on the 30,201 characters with references removed:
+Before the fix, `author.py --minutes 5 --mode script` on the 30,201 characters with references removed:
 
 ```
 → 10 pages / narration 13083 characters ≈ 47.4 minutes  [script(规则)]
@@ -89,6 +89,30 @@ Four concrete defects, all in `author.py`:
    sentences dropped into English body text
 4. **Duration estimate is off by 2.7x** — `CHARS_PER_SEC = 4.6` (a Chinese rule of thumb) applied to
    English characters: claims 47.4 minutes, the English audio is about 17
+
+What it produces now, same input, same command (measured 2026-12-03, issue #2 / #3):
+
+```
+→ 9 pages / narration 4,406 characters ≈ 5.7 minutes   [script(rules)]
+[cover]  "Today we're going through Attention Is All You Need. I'll take about 5 minutes…"
+[bullets] "Abstract"                       721 characters
+[bullets] "Scaled Dot-Product Attention"   689 characters
+…
+[bullets] "Recap"                          bullets = the section names
+[closing] recap page (no task-shaped sections; no invented homework)
+```
+
+- duration estimate uses `EN_CHARS_PER_SEC = 12.8` (13,063 characters of English narration ≈ 17 minutes,
+  measured), so `--minutes` controls the length again;
+- sentences split on `. ! ?` with `e.g.` / `et al.` / `3.5` guards, so no page carries 7,000 characters;
+- titles come from numbered section names — the PDF puts `3.1` on its own line, so the splitter joins it
+  with the following name line and rejects the identically-shaped numbers inside results tables;
+- templates, `--mode llm` prompt and voice follow the detected language (`en-US-AriaNeural`), and the
+  Chinese sample still renders byte-identical `deck.json` (regression check: `diff` = 0 lines).
+
+**Still imperfect**: a PDF definition such as `n is the sequence length, d is the representation
+dimension…` reads as a sentence, and `ar5iv` would help — the formula heuristic only switches to it when
+equation numbers exceed one per page.
 
 ### 3.3 Voice: a Chinese voice can read English
 
@@ -222,19 +246,25 @@ never touching the CLI.
 **Tracked in**: #1 (arXiv body and metadata), #2 (language-aware authoring). Issue #3 (the closing
 homework page) came out of the same run but is not part of this phase — it is an author defect.
 
-Changes: `ingest.py` (arXiv ID recognition + References truncation), `author.py` (language awareness)
+Changes: `ingest.py` + `fetch_url.py` (arXiv ID recognition, metadata, body cleanup), `author.py`
+(language awareness)
 
-- [ ] Recognise `arxiv.org/{abs,pdf}/<id>` and bare IDs (`1706.03762`), fetch metadata through the API — #1
-- [ ] Truncate `References`/`REFERENCES`, filter short caption lines — #1
-- [ ] Prefer ar5iv HTML for math-heavy papers — #1
-- [ ] **Language awareness in `author.py`**: `CHARS_PER_SEC=4.6` only applies to Chinese; English runs at
+- [x] Recognise `arxiv.org/{abs,pdf}/<id>` and bare IDs (`1706.03762`), fetch metadata through the API — #1
+- [x] Truncate `References`/`REFERENCES`, filter short caption lines — #1
+- [x] Prefer ar5iv HTML for math-heavy papers — #1
+- [x] **Language awareness in `author.py`**: `CHARS_PER_SEC=4.6` only applies to Chinese; English runs at
       2.0 words/s; sentence splitting must include `. ! ?`; titles come from section names like
       `1 Introduction`; cover/interstitial templates need separate Chinese and English sets — #2
-- [ ] Default English voice `en-US-AriaNeural`; subtitles need no CJK font — #2
+- [x] Default English voice `en-US-AriaNeural`; subtitles need no CJK font — #2
 
 **Acceptance**: a two-column paper (ResNet) → 5–9 slides, 110–190 English words of notes per slide,
 titles are section names, duration estimate within 15%; the rendered video is English narration with
 English subtitles, not a Chinese-English mix.
+
+Measured on Attention (2026-12-03): `arxiv.org/abs/1706.03762` → PDF 2.1 MB → body 29,846 characters
+(References cut at the heading line, arXiv banner dropped), 9 pages, 4,406 characters ≈ 5.7 minutes for
+`--minutes 5`, titles are real section names, no Chinese in the narration. The two-column ResNet check is
+covered by the measurement in §3.1 (reading order is correct) plus the `3.1`-on-its-own-line join.
 
 ## 6. What about Chinese-narrated videos (the LLM gap)
 

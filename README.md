@@ -312,10 +312,19 @@ cat /tmp/chk/transcript.txt      # compare with that slide's notes: muddy/droppe
 extracted with `trafilatura`, video sites go through `yt-dlp` (manual subtitles > auto subtitles > ASR).
 
 ```bash
-uv run python ingest.py https://arxiv.org/pdf/1706.03762v7 -o source.md   # 39.6k characters
+uv run python ingest.py https://arxiv.org/abs/1706.03762 -o source.md     # paper: 29.8k characters
+uv run python ingest.py 1706.03762 -o source.md                           # same, bare arXiv id
 uv run python ingest.py "https://www.bilibili.com/video/BV17A411C7Nt"      # no subs → ASR 1.9k characters
 uv run python fetch_url.py https://example.com/article -o art.md           # extract the body only
 ```
+
+**arXiv links resolve to the paper, not to the abstract page.** `abs/`, `pdf/`, bare ids and ar5iv links
+all map to the PDF (or ar5iv HTML when the paper is equation-dense), the title / authors / id come from
+`export.arxiv.org/api`, the arXiv attribution banner is dropped and the bibliography is cut — so the
+narration quotes the paper instead of the submission history. A paper that is mostly English is authored
+in English with an `en-US-*` voice; Chinese material keeps `zh-CN-YunxiNeural`. The closing page is a
+homework page only when the material has three real section names to hand out, otherwise it is a recap —
+it never invents tasks.
 
 Safe by default: http/https only, internal/loopback/link-local addresses rejected (including the cloud
 metadata endpoint `169.254.169.254`), **every 302 is re-validated**; 2GB per file / 120s cap. Internal
@@ -329,8 +338,8 @@ PINGTAN_URL_ALLOW=wiki.corp.local,198.51.100.50 uv run python ingest.py http://w
 `cookies/youtube.txt` (gitignored). Bilibili works anonymously, but subtitles are usually unavailable —
 it falls back to audio ASR.
 
-Measured numbers, the arXiv specifics and the remaining phases (multi-URL batch import, language-aware
-arXiv authoring) live in [`docs/url-and-arxiv.md`](docs/url-and-arxiv.md); pitfalls are in
+Measured numbers and the arXiv specifics live in [`docs/url-and-arxiv.md`](docs/url-and-arxiv.md)
+(the open gaps are multi-URL batch import and download percentages); pitfalls are in
 [`docs/pitfalls.md`](docs/pitfalls.md).
 
 ## Common flags
