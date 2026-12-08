@@ -21,7 +21,21 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-CHARS_PER_SEC = 4.6  # 中文 TTS 在 --rate=-4% 下的经验值
+CHARS_PER_SEC = 4.6        # Chinese TTS at --rate=-4%, measured
+EN_CHARS_PER_SEC = 12.8    # English: 13,063 characters of narration rendered ≈ 17 minutes
+CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+def detect_lang(text: str) -> str:
+    """`zh` when CJK characters are at least 20% of the non-space text, else `en`."""
+    body = re.sub(r"\s+", "", text)
+    if not body:
+        return "zh"
+    return "zh" if len(CJK.findall(body)) / len(body) >= 0.2 else "en"
+
+
+def chars_per_sec(lang: str) -> float:
+    return CHARS_PER_SEC if lang == "zh" else EN_CHARS_PER_SEC
 
 SPEC = """你是企业内训讲师。把下面的材料写成一份 {minutes} 分钟的中文课堂汇报讲稿，输出严格 JSON。
 
@@ -122,21 +136,39 @@ def clean_source(raw: str) -> str:
 
 
 HEADING = re.compile(r"^(?:#{1,6}\s+|【.+?】|第[一二三四五六七八九十百]+[章节部分讲]\s*|"
-                     r"[一二三四五六七八九十]+[、.]\s*|\d+[、.．]\s*|[（(]\d+[)）]\s*)(.+)$")
+                     r"[一二三四五六七八九十]+[、.]\s*|\d+[、.．](?!\s*\d)\s*|[（(]\d+[)）]\s*)(.+)$")
+# "1 Introduction" / "3.1 Encoder and Decoder Stacks": English papers number sections with an ASCII
+# period, which HEADING deliberately does not accept. Used for `en` material only, so Chinese numbered
+# lists keep their current meaning.
+EN_HEADING = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*\.?\s+[A-Z][^.!?]{1,58})$")
 
 
-def split_sections(text: str) -> list[tuple[str, str]]:
+HEAD_NUM = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){0,2})$")
+HEAD_NAME = re.compile(r"^[A-Z][A-Za-z][A-Za-z'\u2019\- ]{2,58}$")
+
+
+def split_sections(text: str, lang: str = "zh") -> list[tuple[str, str]]:
     secs: list[tuple[str, str]] = []
-    title, buf = "", []
+    title, buf, pending = "", [], ""
     for line in text.splitlines():
         s = line.strip()
         if not s or s.startswith("## 来源:"):
             continue
-        m = HEADING.match(s)
+        if lang == "en" and HEAD_NUM.fullmatch(s):
+            pending = s                # section numbers sit on their own line in two-column PDFs
+            continue
+        if lang == "en" and pending:
+            pending = ""
+            if HEAD_NAME.match(s) and not s.endswith("."):
+                if buf:
+                    secs.append((title, " ".join(buf)))
+                title, buf = s, []     # the name line alone is the title; the number adds nothing spoken
+                continue
+        m = HEADING.match(s) or (EN_HEADING.match(s) if lang == "en" else None)
         if m:
             if buf:
                 secs.append((title, " ".join(buf)))
-            title, buf = m.group(1).strip()[:24], []
+            title, buf = m.group(1).strip()[:48], []
         else:
             buf.append(s)
     if buf:
@@ -146,39 +178,87 @@ def split_sections(text: str) -> list[tuple[str, str]]:
 
 SENT = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]?")
 
+# Periods that end an abbreviation rather than a sentence (English only)
+ABBREV = ("e.g.", "i.e.", "et al.", "Fig.", "Figs.", "Eq.", "Eqs.", "Sec.", "Secs.", "vs.",
+          "cf.", "Dr.", "Mr.", "Ms.", "Mrs.", "No.", "approx.", "resp.", "Inc.", "Ltd.", "St.")
+DOT = "\ue000"        # private-use sentinel; never appears in real text
+
+
+def sentences_of(text: str, lang: str = "zh") -> list[str]:
+    """Split into sentences. Chinese splits on its own marks; English needs `.` plus abbreviation guards."""
+    if lang != "en":
+        return [s.strip() for s in SENT.findall(text) if s.strip()]
+    t = text
+    for a in ABBREV:
+        t = t.replace(a, a.replace(".", DOT))
+    t = re.sub(r"(?<=\d)\.(?=\d)", DOT, t)                # 3.5
+    t = re.sub(r"(?<=\b[A-Z])\.(?=[A-Z])", DOT, t)          # initials: V. G.
+    parts = re.split(r'(?<=[.!?])["\')\]]?(?:\s+|$)', t)
+    return [p.replace(DOT, ".").strip() for p in parts if p.replace(DOT, ".").strip()]
+
+
 # Phrases that only open or close a sentence are meaningless fragments as bullets
 BAD_HEAD = re.compile(r"^(还|或者|或|而是|而|但|但是|也|就|所以|因此|如果|因为|"
                       r"比如|比如说|另外|其次|最后|第一|第二|第三|首先|同时|这样)")
 BAD_TAIL = re.compile(r"[的了也呢啊吧是]|[的地得]$")
+EN_TAIL = ("and", "or", "the", "of", "to", "with", "for", "in", "a", "an", "by", "as", "that")
 
 
-def chunk(text: str, lo: int, hi: int) -> list[str]:
-    sents = [s.strip() for s in SENT.findall(text) if s.strip()]
+def clip_words(text: str, n: int) -> str:
+    """Clip English at a word boundary, never mid-word."""
+    text = text.strip()
+    if len(text) <= n:
+        return text
+    cut = text[:n].rsplit(" ", 1)[0]
+    return (cut or text[:n]).rstrip(" ,;:.-—")
+
+
+def chunk(text: str, lo: int, hi: int, lang: str = "zh") -> list[str]:
+    sents = sentences_of(text, lang)
     out, cur = [], ""
     for s in sents:
         if cur and len(cur) + len(s) > hi:
             out.append(cur)
             cur = s
         else:
-            cur += s
-        if len(cur) >= lo and len(s) > 18:
+            cur += (" " if (lang == "en" and cur) else "") + s
+        if len(cur) >= lo and len(s) > (18 if lang == "zh" else 60):
             out.append(cur)
             cur = ""
     if cur:
         out.append(cur)
     # merge fragments that are too short into the previous one, avoid 7-second pages
+    floor = 70 if lang == "zh" else 200
     merged: list[str] = []
     for c in out:
-        if merged and len(c) < 70:
-            merged[-1] += c
+        if merged and len(c) < floor:
+            merged[-1] += (" " if lang == "en" else "") + c
         else:
             merged.append(c)
     return merged
 
 
-def bullets_from(text: str, n: int = 4) -> list[str]:
-    """Pick a few sentences that can stand on their own as bullets."""
-    cand: list[str] = []
+def bullets_from(text: str, n: int = 4, lang: str = "zh") -> list[str]:
+    """Pick a few fragments that can stand on their own as bullets."""
+    if lang == "en":
+        cand: list[str] = []
+        for s in re.split(r"(?<=[.!?])\s+|;|:\s", text):
+            s = s.strip(" \t")
+            words = s.split()
+            if not (2 <= len(words) <= 9) or not s[:1].isupper() or words[-1].lower() in EN_TAIL:
+                continue
+            if s.lower().startswith(("table ", "figure ", "fig. ", "algorithm ")):
+                continue
+            if s not in cand:
+                cand.append(s)
+            if len(cand) >= n:
+                break
+        if len(cand) >= 2:
+            return cand
+        first = sentences_of(text, "en")
+        head = clip_words(first[0], 56) if first else ""
+        return ([head] if head else []) + [c for c in cand if c != head][:2]
+    cand = []
     for s in re.split(r"[。！？!?；;，,、：:]", text):
         s = s.strip("　 \t")
         if not (6 <= len(s) <= 22):
@@ -192,61 +272,122 @@ def bullets_from(text: str, n: int = 4) -> list[str]:
     if len(cand) >= 2:
         return cand
     # fallback: take the first sentence up to its punctuation (never cut mid-sentence)
-    first = re.split(r"[。！？!?；;]", text.strip())[0]
+    first = sentences_of(text)[0] if sentences_of(text) else text.strip()
     cut = max((first.rfind(x) for x in "，、,"), default=-1)
     head = first[: cut if cut >= 6 else min(len(first), 22)]
     return [head.strip("，、, ")] + [c for c in cand if c not in head][:2]
 
 
-def script_mode(source: str, minutes: float, footer: str) -> dict:
-    target = int(minutes * 60 * CHARS_PER_SEC)
-    lo, hi = 110, 190
-    secs = split_sections(source) or [("", source)]
-    # page count follows the target length, at least 5 (cover + closing included)
-    want = max(5, min(14, round(target / 150)))
+def pick_key(sents: list[str], lang: str) -> str:
+    """The sentence worth stopping on: the longest one that still reads like prose."""
+    if not sents:
+        return ""
+    if lang == "zh":
+        return max(sents, key=len)
+
+    def prose(s: str) -> bool:
+        words = s.split()
+        if len(words) < 6:
+            return False
+        caps = sum(1 for w in words if w[:1].isupper())
+        return caps / len(words) < 0.4          # table headers are Title Case everywhere
+
+    return max([s for s in sents if prose(s)] or [""], key=len) or max(sents, key=len)
+
+
+TPL = {
+    "zh": {
+        "cover": "大家好，今天这节的内容是{footer}。我会用大约{n}分钟，把材料里的关键部分过一遍，"
+                 "重点放在大家实际会用到的地方。",
+        "pause_sub": "这一条最容易在实操里走偏",
+        "pause": "这里我想停一下。{key}。这一条是材料里最容易被忽略、但最容易出问题的部分，"
+                 "大家在实操前先把它记住。",
+        "hw_title": "今天的三个作业",
+        "hw_lead": "最后留三个作业，今天下班前都能做完。",
+        "hw_item": "第{i}，{p}",
+    },
+    "en": {
+        "cover": "Today we're going through {footer}. I'll take about {n} minutes to walk through "
+                 "the parts you'll actually use.",
+        "pause_sub": "This is where it usually goes wrong",
+        "pause": "Let's pause here. {key}. This is the part that is easiest to skip and most likely "
+                 "to bite in practice, so hold on to it.",
+        "hw_title": "Three things to try",
+        "hw_lead": "Three things worth trying before the next session.",
+        "hw_item": "{i}. {p}",
+    },
+}
+
+
+def target_pages(total_chars: int, lang: str) -> int:
+    """Page-count estimate from the narration budget (zh: one page per 150 characters, en: 900)."""
+    return round(total_chars / (150 if lang == "zh" else 900))
+
+
+def script_mode(source: str, minutes: float, footer: str, lang: str = "zh") -> dict:
+    tpl = TPL[lang]
+    target = int(minutes * 60 * chars_per_sec(lang))
+    if lang == "zh":
+        lo, hi, per_page = 110, 190, 150
+        want = max(5, min(14, round(target / per_page)))
+    else:                                   # ~110-190 English words per page
+        lo, hi, per_page = 605, 1045, 900
+        want = max(4, min(14, round(target / per_page) + 2))
+    secs = split_sections(source, lang) or [("", source)]
     pool: list[tuple[str, str]] = []
     for title, body in secs:
-        for c in chunk(body, lo, hi):
+        if lang == "en" and len(body) < lo * 0.5:
+            continue                 # the credit block under the title, or a stray caption fragment
+        for c in chunk(body, lo, hi, lang):
             pool.append((title, c))
+    # page count: Chinese keeps its historical formula; English follows the measured narration budget
+    body_pages = want - 2
+    if lang == "en" and pool:
+        mean = sum(len(c) for _, c in pool) / len(pool)
+        body_pages = max(2, min(len(pool), round(target / max(mean, 1.0))))
     # sample evenly, keep the original order
-    if len(pool) > want - 2:
-        step = len(pool) / (want - 2)
-        pool = [pool[int(i * step)] for i in range(want - 2)]
-    elif len(pool) < want - 2:  # 太短就把句子摊开
+    if len(pool) > body_pages:
+        step = len(pool) / body_pages
+        pool = [pool[int(i * step)] for i in range(body_pages)]
+    elif len(pool) < body_pages:  # 太短就把句子摊开
         flat = [c for _, c in pool] or [source[:400]]
-        merged = chunk(" ".join(flat), 60, 120)
-        pool = [(secs[0][0] if secs else "", c) for c in merged][: want - 2]
+        merged = chunk(" ".join(flat), lo * 0.6, hi * 0.7, lang)
+        pool = [(secs[0][0] if secs else "", c) for c in merged][:body_pages]
 
     slides: list[dict] = [{"type": "cover",
-               "subtitle": f"{footer}\n汇报人：____",
-               "notes": f"大家好，今天这节的内容是{footer}。"
-                        f"我会用大约{int(minutes)}分钟，把材料里的关键部分过一遍，"
-                        f"重点放在大家实际会用到的地方。"}]
+               "subtitle": f"{footer}\n汇报人：____" if lang == "zh" else footer,
+               "notes": tpl["cover"].format(footer=footer, n=int(minutes))}]
     total_secs = len(pool)
     used_titles: dict[str, int] = {}
     for idx, (sec_title, body) in enumerate(pool):
         kicker = f"PART {idx+1:02d}" if sec_title else None
-        ttl = sec_title or (re.split(r"[。！？，,]", body)[0][:20])
+        if sec_title:
+            ttl = sec_title
+        else:
+            first = sentences_of(body, lang)
+            ttl = clip(first[0], 20) if lang == "zh" else clip_words(first[0] if first else body, 60)
         if sec_title:
             used_titles[ttl] = used_titles.get(ttl, 0) + 1
             if used_titles[ttl] > 1:  # 同一小节拆成多页，别重复标题
-                ttl = f"{sec_title}（续）"
-        s = {"type": "bullets", "title": ttl, "bullets": bullets_from(body),
+                ttl = f"{sec_title}（续）" if lang == "zh" else f"{sec_title} (cont.)"
+        s = {"type": "bullets", "title": ttl, "bullets": bullets_from(body, lang=lang),
              "notes": body}
         if kicker:
             s["kicker"] = kicker
         slides.append(s)
         # insert an emphasis page in the middle
         if total_secs >= 4 and idx == total_secs // 2:
-            key = clip(max(sentences(body), key=len), 32) if sentences(body) else ttl
-            slides.append({"type": "statement", "big": f"「{key.rstrip('。')}」",
-                           "sub": "这一条最容易在实操里走偏",
-                           "notes": f"这里我想停一下。{key.rstrip('。')}。"
-                                    f"这一条是材料里最容易被忽略、但最容易出问题的部分，"
-                                    f"大家在实操前先把它记住。"})
+            key = pick_key(sentences_of(body, lang), lang) or ttl
+            key = clip(key, 32) if lang == "zh" else clip_words(key, 90)
+            if lang == "zh":
+                big = f"「{key.rstrip('。')}」"
+            else:
+                big = f"\u201c{key.rstrip('.')}\u201d"
+            slides.append({"type": "statement", "big": big,
+                           "sub": tpl["pause_sub"],
+                           "notes": tpl["pause"].format(key=key.rstrip("。."), )})
     # homework page: prefer section titles, more meaningful than repeating bullets
-    heads = [re.sub(r"^[\s一二三四五六七八九十\d]+[、.．)）]\s*", "", t)
-             for t, _ in secs if t][:3]
+    heads = [re.sub(r"^[\s一二三四五六七八九十\d]+[、.．)）]\s*", "", t) for t, _ in secs if t][:3]
     points: list[str] = [clip(h, 20) for h in heads]
     if len(points) < 3:
         for s in slides[1:]:
@@ -258,15 +399,16 @@ def script_mode(source: str, minutes: float, footer: str) -> dict:
     points = points[:3]
     while len(points) < 3:
         points.append("把今天讲的关键动作写进自己的检查清单")
-    slides.append({"type": "bullets", "title": "今天的三个作业", "bullets": points,
-                   "notes": "最后留三个作业，今天下班前都能做完。"
-                            + "；".join(f"第{i+1}，{p}" for i, p in enumerate(points))
+    slides.append({"type": "bullets", "title": tpl["hw_title"], "bullets": points,
+                   "notes": tpl["hw_lead"]
+                            + "；".join(tpl["hw_item"].format(i=i + 1, p=p)
+                                       for i, p in enumerate(points))
                             + "。今天就到这里，谢谢大家。"})
     return {"title": footer, "subtitle": footer, "footer": footer, "slides": slides}
 
 
-def sentences(t: str) -> list[str]:
-    return [s.strip() for s in SENT.findall(t) if s.strip()]
+def sentences(t: str, lang: str = "zh") -> list[str]:
+    return sentences_of(t, lang)
 
 
 def clip(text: str, n: int) -> str:
@@ -309,8 +451,9 @@ def main() -> int:
         print("材料是空的", file=sys.stderr)
         return 2
     minutes = args.minutes
-    total = int(minutes * 60 * CHARS_PER_SEC)
-    pages = max(5, min(14, round(total / 150)))
+    lang = detect_lang(source)
+    total = int(minutes * 60 * chars_per_sec(lang))
+    pages = max(5, min(14, round(target_pages(total, lang))))
     footer = args.title or Path(args.source).stem
     if not args.title:
         first = next((ln.strip("# ").strip() for ln in raw.splitlines()
@@ -340,7 +483,7 @@ def main() -> int:
         if len(source) < total * 0.7:
             print(f"  ! 材料只有 {len(source)} 字，撑不满 {minutes:g} 分钟"
                   f"（需要约 {total} 字）——成片会短于目标", file=sys.stderr)
-        spec = script_mode(source, minutes, footer)
+        spec = script_mode(source, minutes, footer, lang)
         how = "script(规则)"
     else:
         print(f"调 LLM: {be[0]} / {be[1]['model']}", file=sys.stderr)
@@ -353,7 +496,7 @@ def main() -> int:
                 if chars < total * 0.5:  # 明显偷懒就退回规则模式
                     print(f"  LLM 只写了 {chars} 字，少于目标 {total} 的一半，退回规则模式",
                           file=sys.stderr)
-                    spec = script_mode(source, minutes, footer)
+                    spec = script_mode(source, minutes, footer, lang)
                     how = "script(LLM 太短兜底)"
         except Exception as e:  # noqa: BLE001  网络/额度/JSON 坏掉都不该崩
             print(f"  ! LLM 调用失败: {type(e).__name__}: {str(e)[:300]}", file=sys.stderr)
@@ -362,13 +505,15 @@ def main() -> int:
                 print(f"提示词已写到 {args.out}.prompt.md，可以手动喂给模型", file=sys.stderr)
                 return 2
             print("  退回规则模式（--mode auto）", file=sys.stderr)
-            spec = script_mode(source, minutes, footer)
+            spec = script_mode(source, minutes, footer, lang)
             how = "script(LLM 失败兜底)"
 
     validate(spec)
     Path(args.out).write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
     chars = sum(len(s.get("notes") or "") for s in spec["slides"])
-    print(f"→ {args.out}: {len(spec['slides'])} 页 / 口播 {chars} 字 ≈ {chars/CHARS_PER_SEC/60:.1f} 分钟  [{how}]")
+    unit = "字" if lang == "zh" else "chars"
+    print(f"→ {args.out}: {len(spec['slides'])} 页 / 口播 {chars} {unit} ≈ "
+          f"{chars / chars_per_sec(lang) / 60:.1f} 分钟  [{how}]")
     return 0
 
 

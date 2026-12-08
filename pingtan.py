@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import os
 import shutil
 import subprocess
@@ -179,9 +180,25 @@ def cmd_author(a) -> int:
     return run(cmd)
 
 
+DEFAULT_VOICE = {"zh": "zh-CN-YunxiNeural", "en": "en-US-AriaNeural"}
+
+
+def deck_lang(day: Path) -> str:
+    """Language of the deck about to be voiced, so an English script does not get a Chinese voice."""
+    try:
+        spec = json.loads((day / "deck.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001  a missing/broken deck is author.py's problem, not ours
+        return "zh"
+    notes = " ".join(s.get("notes") or "" for s in spec.get("slides", []))
+    import author
+
+    return author.detect_lang(notes)
+
+
 def voice_cmd(a, pptx: Path, day: Path) -> list[str]:
     """Turn --engine/--ref/--tts-url voice options into a make_voice.py command line."""
-    cmd = [PY, str(HERE / "make_voice.py"), str(pptx), "--voice", a.voice,
+    voice = a.voice or DEFAULT_VOICE[deck_lang(day)]
+    cmd = [PY, str(HERE / "make_voice.py"), str(pptx), "--voice", voice,
            f"--rate={a.rate}", "--outdir", str(day / "build")]
     if getattr(a, "engine", "edge") != "edge":
         cmd += ["--engine", a.engine]
@@ -287,7 +304,7 @@ def main() -> int:
             p.add_argument("-d", "--day", help="工作目录（默认 jobs/<今天>/day；指定其他目录则不进网页列表）")
         p.add_argument("--no-subs", action="store_true", help="不烧字幕")
         p.add_argument("--pip", help="右下角小窗用的人像图/短片")
-        p.add_argument("--voice", default="zh-CN-YunxiNeural")
+        p.add_argument("--voice", default="", help="默认按 deck.json 的语言选音色（中 zh-CN-YunxiNeural / 英 en-US-AriaNeural）")
         p.add_argument("--rate", default="-4%")
         p.add_argument("--engine", default="edge", choices=["edge", "f5", "http"],
                        help="edge 预置音色 / f5 本地克隆 / http 远程克隆(GPT-SoVITS api_v2)")

@@ -179,7 +179,8 @@ def worker(job: Job, cfg: dict) -> None:
            "--mode", cfg.get("mode", "auto"), "--engine", engine,
            "--title", job.filename.rsplit(".", 1)[0]]
     if engine == "edge":
-        cmd += ["--voice", cfg.get("voice", "zh-CN-YunxiNeural")]
+        if cfg.get("voice"):        # no explicit voice -> pingtan.py picks one for the deck's language
+            cmd += ["--voice", cfg["voice"]]
         if cfg.get("rate"):
             cmd += [f"--rate={cfg['rate']}"]
     else:
