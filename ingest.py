@@ -5,6 +5,7 @@
     python ingest.py recording.mp4         # video/audio -> ASR transcript
     python ingest.py materials/ rec.mp4    # mixing is fine
     python ingest.py https://... --out source.md
+    python ingest.py 1706.03762          # arXiv id or arxiv.org link -> paper body
 
     -o/--out output path (default: source.md)
 """
@@ -63,11 +64,85 @@ def from_html(raw: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", txt)
 
 
+BANNER = re.compile(r"(?i)provided proper attribution|hereby grants permission|"
+                       r"solely for use in journalistic|preprint\.?\s+under review|"
+                       r"under review as a conference paper|^arxiv:\d{4}\.\d{4,5}")
+STANDALONE_NO = re.compile(r"^\s*\d{1,3}\s*$")
+BARE_CAPTION = re.compile(r"(?i)^\s*(?:figure|fig\.|table)\s*\d+\s*[:.]?\s*$")
+EQ_NO = re.compile(r"(?m)^\s*\(\d{1,3}\)\s*$")
+
+
+def arxiv_clean(body: str) -> str:
+    """Drop arXiv's own banner, running heads, loose page/equation numbers and everything after References."""
+    keep = []
+    for ln in body.splitlines():
+        t = ln.strip()
+        if not t:
+            keep.append("")
+            continue
+        if BANNER.search(t) or BARE_CAPTION.match(t) or STANDALONE_NO.match(t):
+            continue
+        keep.append(t)
+    text = "\n".join(keep)
+    # References live at the end (24% of a paper on average). Cut on the heading line itself: from_pdf
+    # puts a "[p.N]" marker between the previous paragraph and the heading, so a plain "\nReferences\n"
+    # pattern never matches.
+    off = 0
+    for ln in text.splitlines(keepends=True):
+        if ln.strip().lower() in ("references", "reference") and off > len(text) * 0.3:
+            text = text[:off]
+            break
+        off += len(ln)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def math_heavy(body: str, pages: int) -> bool:
+    """Equation numbers on their own line: at least one per page means ar5iv will read better."""
+    return pages > 0 and len(EQ_NO.findall(body)) / pages >= 1.0
+
+
+def from_arxiv(ref: str, workdir: Path) -> str:
+    """arXiv id/URL -> markdown that opens with the paper's own title, authors and id.
+
+    The abstract page is boilerplate (submission history, sidebar navigation), so a paper link must
+    resolve to the PDF (or ar5iv HTML) plus the API metadata, never to `trafilatura` on `abs/`.
+    """
+    import fetch_url
+
+    got = fetch_url.arxiv_id(ref)
+    if not got:
+        raise ValueError(f"不是 arXiv 链接或编号：{ref[:80]}")
+    aid, ver = got
+    meta = fetch_url.arxiv_meta(aid)
+    body = from_pdf(fetch_url.fetch_to_file(fetch_url.arxiv_pdf_url(aid, ver), workdir))
+    pages = len(re.findall(r"(?m)^\s*\[p\.\d+\]", body))
+    if math_heavy(body, pages):
+        try:
+            html = fetch_url.fetch_to_file(fetch_url.arxiv_html_url(aid), workdir)
+            alt = fetch_url.html_to_text(fetch_url.read_text_file(html))
+            if len(alt) > len(body) * 0.4:
+                print(f"  [arXiv] 公式密集（{pages} 页），改用 ar5iv HTML", file=sys.stderr)
+                body = alt
+        except Exception as e:  # noqa: BLE001  ar5iv is a nice-to-have, the PDF is the fallback
+            print(f"  [arXiv] ar5iv 不可用（{type(e).__name__}），继续用 PDF", file=sys.stderr)
+    body = arxiv_clean(body)
+    authors = ", ".join(meta["authors"][:8])
+    if len(meta["authors"]) > 8:
+        authors += " et al."
+    head = (f"# {meta['title']}\n\n{authors}\narXiv:{aid}{ver}\n\n"
+            f"## Abstract\n\n{meta['abstract']}\n\n")
+    print(f"  [arXiv] {aid}{ver} · {len(meta['authors'])} 位作者 · 正文 {len(body)} 字",
+          file=sys.stderr)
+    return head + body
+
+
 def from_url(url: str, model: str = "small", workdir: Path | None = None) -> str:
     """URL -> text. Fetching and safety checks live in fetch_url.py; parsing reuses this module's suffix dispatch."""
     import fetch_url
 
     wd = workdir or Path(".")
+    if fetch_url.arxiv_id(url):
+        return from_arxiv(url, wd)
     if fetch_url.is_video_site(url):
         import fetch_video
 

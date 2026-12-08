@@ -205,6 +205,72 @@ def _decode_body(raw: bytes, encoding: str) -> bytes:
     raise FetchError(f"不支持的 Content-Encoding: {enc}")
 
 
+# --------------------------------------------------------------- arXiv
+ARXIV_HOSTS = ("arxiv.org", "export.arxiv.org", "ar5iv.labs.arxiv.org", "ar5iv.org")
+NEW_ID = re.compile(r"\b(\d{4}\.\d{4,5})(v\d+)?\b")
+OLD_ID = re.compile(r"\b((?:[a-z-]+(?:\.[A-Z]{2})?)/\d{7})(v\d+)?\b")
+
+
+def arxiv_id(url_or_id: str) -> tuple[str, str] | None:
+    """`(id, version)` for an arXiv URL or a bare id, otherwise None.
+
+    Accepts `arxiv.org/abs|pdf/<id>`, `export.arxiv.org/...`, ar5iv links and bare ids
+    (`1706.03762`, `hep-th/9901001`). A URL on another host is never treated as a paper.
+    """
+    s = (url_or_id or "").strip()
+    if not s:
+        return None
+    for rx in (OLD_ID, NEW_ID):
+        m = rx.fullmatch(s)
+        if m:
+            return m.group(1), m.group(2) or ""
+    u = urllib.parse.urlparse(s if "://" in s else "https://" + s)
+    host = (u.hostname or "").lower()
+    if not any(host == h or host.endswith("." + h) for h in ARXIV_HOSTS):
+        return None
+    hay = u.path + ("?" + u.query if u.query else "")   # export API keeps the id in the query string
+    for rx in (OLD_ID, NEW_ID):
+        m = rx.search(hay)
+        if m:
+            return m.group(1), m.group(2) or ""
+    return None
+
+
+def arxiv_meta(aid: str) -> dict:
+    """Title / authors / abstract from the export API (Atom, keyless, one small request)."""
+    url = f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(aid)}"
+    check_url(url)
+    with _open_once(url) as r:
+        xml = r.read().decode("utf-8", errors="replace")
+    import xml.etree.ElementTree as ET
+
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as e:
+        raise FetchError(f"arXiv 元数据不是合法 XML：{e}") from e
+    entry = root.find("a:entry", ns)
+    if entry is None:
+        raise FetchError(f"arXiv 上找不到这个条目：{aid}")
+
+    def txt(tag: str) -> str:
+        node = entry.find(f"a:{tag}", ns)
+        return re.sub(r"\s+", " ", (node.text or "")).strip() if node is not None else ""
+
+    authors = [re.sub(r"\s+", " ", (a.find("a:name", ns).text or "")).strip()
+               for a in entry.findall("a:author", ns) if a.find("a:name", ns) is not None]
+    return {"id": aid, "title": txt("title"), "authors": authors, "abstract": txt("summary")}
+
+
+def arxiv_pdf_url(aid: str, version: str = "") -> str:
+    return f"https://arxiv.org/pdf/{aid}{version}"
+
+
+def arxiv_html_url(aid: str) -> str:
+    """ar5iv renders formulas as MathML, which reads far better than two-column PDF text."""
+    return f"https://ar5iv.labs.arxiv.org/html/{aid}"
+
+
 # --------------------------------------------------------------- download
 class _StopRedirect(urllib.request.HTTPRedirectHandler):
     """Do not follow redirects.
